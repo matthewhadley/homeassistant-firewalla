@@ -605,17 +605,16 @@ async function pollFirewalla(fwGroup) {
   );
 
   try {
-    let speedTestTimestamp = dayjs(
-      Math.floor(speedTest.results[0].timestamp) * 1000,
-    ).format("YYYY-MM-DDTHH:mm:ss");
-    if (speedTestTimestampLast !== speedTestTimestamp) {
+    // Firewalla can return no results, such as around a scheduled speedtest;
+    // the sensors then keep their last value until it has one.
+    const latest = speedTest?.results?.[0];
+    let speedTestTimestamp =
+      latest &&
+      dayjs(Math.floor(latest.timestamp) * 1000).format("YYYY-MM-DDTHH:mm:ss");
+    if (latest && speedTestTimestampLast !== speedTestTimestamp) {
       speedTestTimestampLast = speedTestTimestamp;
-      let speedTestUpload = parseFloat(
-        speedTest.results[0].result.upload.toFixed(2),
-      );
-      let speedTestDownload = parseFloat(
-        speedTest.results[0].result.download.toFixed(2),
-      );
+      let speedTestUpload = parseFloat(latest.result.upload.toFixed(2));
+      let speedTestDownload = parseFloat(latest.result.download.toFixed(2));
 
       logger.info(
         `speedTest ${speedTestUpload} Mbit/s up, ${speedTestDownload} Mbit/s down (timestamp ${speedTestTimestamp})`,
