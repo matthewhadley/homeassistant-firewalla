@@ -1,3 +1,9 @@
+## [4.4.1] - 2026-10-25
+
+### Fixed
+
+- skip the speedtest sensors when Firewalla returns no speedtest result, instead of logging a TypeError
+
 ## [4.4.0] - 2026-10-22
 
 ### Added
