@@ -1,3 +1,13 @@
+## [4.6.0] - 2026-12-18
+
+### Added
+
+- add the `hide_devices_without_ip` option, on by default, to leave out devices Firewalla has no IP address for and remove their sensors from Home Assistant
+
+### Fixed
+
+- log removed devices not seen since the add-on started by their sensor ID instead of as `undefined`
+
 ## [4.5.0] - 2026-12-18
 
 ### Added
