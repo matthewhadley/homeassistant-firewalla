@@ -1,8 +1,10 @@
 import {
   SecureUtil,
   FWCmdMessage,
+  FWGetMessage,
   FWGroup,
   FWGroupApi,
+  FWInitMessage,
   HostService,
   NetworkService,
 } from "node-firewalla";
@@ -304,7 +306,18 @@ async function cleanupFirewallaDevices(keepEntityIds = []) {
   }
 }
 
-function processHosts(data, uplinkByMac = {}) {
+// Map tag IDs to names. An ID with no known name stands for itself, so a
+// failed name lookup doesn't make a device look as if it had no tags.
+function tagNames(ids, nameById) {
+  return (Array.isArray(ids) ? ids : []).map(
+    (id) => nameById[id] || String(id),
+  );
+}
+
+function processHosts(
+  data,
+  { uplinkByMac = {}, groupNameById = {}, deviceTypeById = {} } = {},
+) {
   // console.log(JSON.stringify(data, 0, 2));
   const accessPointNameByBssid = buildAccessPointNameByBssid(data.hosts);
 
@@ -326,6 +339,11 @@ function processHosts(data, uplinkByMac = {}) {
         accessPointNameByBssid,
       );
       const uplink = uplinkByMac[normalizeMac(MAC)];
+      const groups = tagNames(host.policy?.tags ?? host.tags, groupNameById);
+      const deviceTypes = tagNames(
+        host.policy?.deviceTags ?? host.deviceTags,
+        deviceTypeById,
+      );
       if (!ipRaw && !name) {
         return null;
       }
@@ -368,6 +386,8 @@ function processHosts(data, uplinkByMac = {}) {
           ap: uplink?.type === "ap" ? uplink.name : ap,
           connection: uplink?.name || ap,
           port: uplink?.port || "-",
+          groups,
+          device_type: deviceTypes.join(", ") || "-",
         },
       };
     })
@@ -571,31 +591,75 @@ async function forgetGroup() {
   }
 }
 
-let uplinkFailing = false;
+// Descriptions of the optional requests now failing, so each failure is logged
+// once rather than every poll.
+const failingRequests = new Set();
 
-// Fetch the AP controller's network tree through the box. Devices still update
-// without it, falling back to guessing the AP from the BSSID, so a failure is
-// logged once rather than every poll.
-async function getUplinkByMac(fwGroup) {
+// Send a request whose result only adds to the device sensors, returning null
+// if it fails so the devices still update without it.
+async function optionalBoxRequest(fwGroup, description, message) {
   try {
-    const status = await firewallaCall("network tree request", () =>
-      FWGroupApi.sendMessageToBox(
-        fwGroup,
-        new FWCmdMessage("fwapc", {
-          method: "GET",
-          path: "/status/wired_station",
-        }),
-      ),
+    const result = await firewallaCall(description, () =>
+      FWGroupApi.sendMessageToBox(fwGroup, message),
     );
-    uplinkFailing = false;
-    return buildUplinkByMac(status?.info?.tree);
+    failingRequests.delete(description);
+    return result;
   } catch (error) {
-    if (!uplinkFailing) {
-      uplinkFailing = true;
+    if (!failingRequests.has(description)) {
+      failingRequests.add(description);
       logger.warn(error);
     }
-    return {};
+    return null;
   }
+}
+
+function namesById(tags) {
+  return Object.fromEntries(
+    Object.entries(tags || {}).map(([id, tag]) => [id, tag?.name]),
+  );
+}
+
+// Fetch the AP controller's network tree through the box. Without it the AP
+// is guessed from the BSSID.
+async function getUplinkByMac(fwGroup) {
+  const status = await optionalBoxRequest(
+    fwGroup,
+    "network tree request",
+    new FWCmdMessage("fwapc", {
+      method: "GET",
+      path: "/status/wired_station",
+    }),
+  );
+  return buildUplinkByMac(status?.info?.tree);
+}
+
+// The device groups made in the Firewalla app, fetched each poll so a renamed
+// or new group shows up.
+async function getGroupNameById(fwGroup) {
+  const result = await optionalBoxRequest(
+    fwGroup,
+    "groups request",
+    new FWGetMessage("tags"),
+  );
+  return namesById(result?.tags);
+}
+
+// Firewalla's device types are a fixed list that only the init message names,
+// and that is a large response, so it is fetched once.
+let cachedDeviceTypeById = null;
+
+async function getDeviceTypeById(fwGroup) {
+  if (!cachedDeviceTypeById) {
+    const init = await optionalBoxRequest(
+      fwGroup,
+      "device types request",
+      new FWInitMessage(),
+    );
+    if (init?.deviceTags) {
+      cachedDeviceTypeById = namesById(init.deviceTags);
+    }
+  }
+  return cachedDeviceTypeById || {};
 }
 
 async function pollFirewalla(fwGroup) {
@@ -661,7 +725,16 @@ async function pollFirewalla(fwGroup) {
   let hostService = new HostService(fwGroup);
   let hosts = await firewallaCall("hosts request", () => hostService.getAll());
 
-  let devices = processHosts(hosts, await getUplinkByMac(fwGroup));
+  const [uplinkByMac, groupNameById, deviceTypeById] = await Promise.all([
+    getUplinkByMac(fwGroup),
+    getGroupNameById(fwGroup),
+    getDeviceTypeById(fwGroup),
+  ]);
+  let devices = processHosts(hosts, {
+    uplinkByMac,
+    groupNameById,
+    deviceTypeById,
+  });
 
   if (DEBUG_LOCAL) {
     console.log(JSON.stringify(devices, 0, 2));
