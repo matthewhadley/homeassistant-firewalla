@@ -13,6 +13,7 @@ options:
   public_key_string: null
   private_key_string: null
   interval: 60
+  hide_devices_without_ip: true
   debug: true
 schema:
   firewalla_ip: str
@@ -20,6 +21,7 @@ schema:
   private_key_string: str
   ha_token: str
   interval: int(1,3600)?
+  hide_devices_without_ip: bool
   debug: bool
 arch:
   - aarch64

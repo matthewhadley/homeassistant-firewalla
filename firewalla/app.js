@@ -29,6 +29,9 @@ const FIREWALLA_PRIVATE_KEY_STRING = (
 const HA_TOKEN = process.env.HA_TOKEN || process.env.FIREWALLA_HA_TOKEN;
 const FIREWALLA_INTERVAL =
   (parseInt(process.env.FIREWALLA_INTERVAL) || 60) * 1000;
+// On unless set to false, so an install from before the option hides them too.
+const HIDE_DEVICES_WITHOUT_IP =
+  process.env.FIREWALLA_HIDE_DEVICES_WITHOUT_IP !== "false";
 const SUPERVISOR_TOKEN = process.env.SUPERVISOR_TOKEN;
 const DEBUG_LOCAL = process.env.DEBUG_LOCAL === "true";
 const DEBUG = process.env.FIREWALLA_DEBUG === "true";
@@ -296,7 +299,7 @@ async function cleanupFirewallaDevices(keepEntityIds = []) {
         );
       } else {
         if (keepEntityIds.length !== 0) {
-          logger.info(`Removed device ${knownDevices[id]}`);
+          logger.info(`Removed device ${knownDevices[id] || id}`);
           delete knownDevices[id];
         }
       }
@@ -344,7 +347,7 @@ function processHosts(
         host.policy?.deviceTags ?? host.deviceTags,
         deviceTypeById,
       );
-      if (!ipRaw && !name) {
+      if (!ipRaw && (HIDE_DEVICES_WITHOUT_IP || !name)) {
         return null;
       }
 

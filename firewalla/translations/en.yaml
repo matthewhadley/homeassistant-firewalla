@@ -20,6 +20,10 @@ configuration:
     name: Interval
     description: >-
       Record data every n seconds
+  hide_devices_without_ip:
+    name: Hide devices without an IP
+    description: >-
+      Leave out devices Firewalla has no IP address for, removing their sensors from Home Assistant
   debug:
     name: Debug
     description: >-
