@@ -11,6 +11,7 @@ import {
 import dayjs from "dayjs";
 import fetch from "node-fetch";
 import { readFile, unlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 
 const FIREWALLA_VERSION = process.env.FIREWALLA_VERSION || "dev";
 const FIREWALLA_IP = process.env.FIREWALLA_IP || "192.168.1.1";
@@ -37,6 +38,14 @@ const DEBUG_LOCAL = process.env.DEBUG_LOCAL === "true";
 const DEBUG = process.env.FIREWALLA_DEBUG === "true";
 const HA_URL = process.env.HA_URL || "http://supervisor/core";
 const GROUP_PATH = DEBUG_LOCAL ? "group.json" : "/data/group.json";
+// The network page: served through Home Assistant's ingress on the port the
+// Supervisor assigns, or running locally on VIEW_PORT, to this machine only.
+const INGRESS_PORT = parseInt(process.env.FIREWALLA_INGRESS_PORT) || null;
+const VIEW_PORT = DEBUG_LOCAL ? parseInt(process.env.VIEW_PORT) || null : null;
+// Ingress requests come from the Supervisor. The add-on is on the host
+// network, so the port is also reachable from the LAN and anything else is
+// refused.
+const SUPERVISOR_ADDRESS = "172.30.32.2";
 let knownDevices = {};
 
 function formatMessage(message) {
@@ -96,6 +105,16 @@ function formatMac(bytes) {
 
 function getHostName(host) {
   return host.name || host.bname || host.dhcpName || host.localDomain || null;
+}
+
+function getHostIp(host) {
+  return (
+    host.ip ||
+    (host.policy?.ipAllocation?.allocations
+      ? Object.values(host.policy.ipAllocation.allocations)[0]?.ipv4
+      : null) ||
+    null
+  );
 }
 
 function buildAccessPointNameByBssid(hosts) {
@@ -327,12 +346,7 @@ function processHosts(
   return data.hosts
     .map((host) => {
       // Extract and transform properties
-      const ipRaw =
-        host.ip ||
-        (host.policy?.ipAllocation?.allocations
-          ? Object.values(host.policy.ipAllocation.allocations)[0]?.ipv4
-          : null) ||
-        null;
+      const ipRaw = getHostIp(host);
       const ip = ipRaw || "-";
       const MAC = host.mac || null;
       const vendor = host.macVendor || null;
@@ -622,9 +636,10 @@ function namesById(tags) {
   );
 }
 
-// Fetch the AP controller's network tree through the box. Without it the AP
-// is guessed from the BSSID.
-async function getUplinkByMac(fwGroup) {
+// Fetch the AP controller's network tree through the box: the box, its
+// Firewalla switches and APs, and the devices connected through each. Empty
+// without Firewalla APs or switches, when sensors guess the AP from the BSSID.
+async function getNetworkTree(fwGroup) {
   const status = await optionalBoxRequest(
     fwGroup,
     "network tree request",
@@ -633,7 +648,7 @@ async function getUplinkByMac(fwGroup) {
       path: "/status/wired_station",
     }),
   );
-  return buildUplinkByMac(status?.info?.tree);
+  return Array.isArray(status?.info?.tree) ? status.info.tree : [];
 }
 
 // The device groups made in the Firewalla app, fetched each poll so a renamed
@@ -663,6 +678,186 @@ async function getDeviceTypeById(fwGroup) {
     }
   }
   return cachedDeviceTypeById || {};
+}
+
+// The network page's data: a flat list of the devices Firewalla knows, each
+// naming its uplink (the box, switch or AP it connects through, how, and on
+// which port or Wi-Fi network). Devices the tree doesn't place have none.
+function buildTopology(hosts, tree, groupNameById, deviceTypeById) {
+  const hostByMac = new Map(hosts.map((h) => [normalizeMac(h.mac), h]));
+
+  // The name the Firewalla app shows for each type ID ("appliance&car" is
+  // "Appliance & Automobile"), from the hosts that carry one. An ID none of
+  // them names is spelled out from the ID itself.
+  const typeLabels = {};
+  for (const h of hosts) {
+    const category = h.detect?.cloud?._deviceCategory;
+    if (category?.deviceTypeId && category.deviceTypeName) {
+      typeLabels[category.deviceTypeId] = category.deviceTypeName;
+    }
+  }
+  const typeLabel = (id) =>
+    id &&
+    (typeLabels[id] ||
+      { tv: "TV" }[id] ||
+      id
+        .replace(/_default$/, "")
+        .split("&")
+        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+        .join(" & "));
+
+  const fromHost = (mac) => {
+    const h = hostByMac.get(mac) || {};
+    const type =
+      tagNames(h.policy?.deviceTags ?? h.deviceTags, deviceTypeById)[0] || null;
+    return {
+      name: getHostName(h),
+      ip: getHostIp(h),
+      vendor: h.macVendor || null,
+      type,
+      typeName: typeLabel(type),
+      groups: tagNames(h.policy?.tags ?? h.tags, groupNameById),
+      lastActive: h.lastActive
+        ? new Date(h.lastActive * 1000).toISOString()
+        : null,
+    };
+  };
+
+  // A Firewalla AP or switch shows its own extra interfaces as unnamed devices
+  // in the tree. Firewalla has no host record for them, and each one's MAC
+  // differs from its AP's or switch's only in the last byte.
+  const gearPrefixes = new Set();
+  const collectGear = (node) => {
+    if (node.type !== "device") {
+      gearPrefixes.add(normalizeMac(node.mac)?.slice(0, 14));
+    }
+    (node.children || []).forEach(collectGear);
+  };
+  tree.forEach(collectGear);
+
+  const devices = new Map();
+  const visit = (node, parent) => {
+    const mac = normalizeMac(node.mac);
+    if (!mac) return;
+    if (
+      node.type === "device" &&
+      !node.name &&
+      !hostByMac.has(mac) &&
+      gearPrefixes.has(mac.slice(0, 14))
+    ) {
+      return;
+    }
+    const host = fromHost(mac);
+    const wired = node.connectionType === "wired";
+    devices.set(mac, {
+      mac,
+      kind: node.type, // box, switch, ap or device
+      ...host,
+      name: node.name || host.name || (node.type === "box" ? "Firewalla" : mac),
+      ip: node.ip || host.ip,
+      uplink: parent
+        ? {
+            mac: normalizeMac(parent.mac),
+            medium: wired ? "wired" : "wifi",
+            port: node.parent_port ? String(node.parent_port) : null,
+            ssid: wired ? null : node.ssid || null,
+            band: wired ? null : node.band || null,
+            rssi: wired ? null : (node.rssi ?? null),
+          }
+        : null,
+    });
+    for (const child of node.children || []) visit(child, node);
+  };
+  tree.forEach((node) => visit(node, null));
+
+  // Hosts the tree doesn't place: offline, or connected through gear Firewalla
+  // doesn't manage. Firewalla's own gear is left out, and so are devices with
+  // no IP when the add-on hides those.
+  for (const h of hosts) {
+    const mac = normalizeMac(h.mac);
+    if (!mac || devices.has(mac) || h.macVendor === "FIREWALLA INC") continue;
+    const host = fromHost(mac);
+    if (!host.ip && HIDE_DEVICES_WITHOUT_IP) continue;
+    devices.set(mac, {
+      mac,
+      kind: "device",
+      ...host,
+      name: host.name || host.ip || mac,
+      uplink: null,
+    });
+  }
+
+  return {
+    generated: new Date().toISOString(),
+    interval: FIREWALLA_INTERVAL / 1000,
+    devices: [...devices.values()],
+  };
+}
+
+let topology = null;
+
+const VIEW_FILES = {
+  "/": ["index.html", "text/html; charset=utf-8"],
+  "/index.html": ["index.html", "text/html; charset=utf-8"],
+  "/icons.js": ["icons.js", "text/javascript; charset=utf-8"],
+};
+
+function startViewServer() {
+  const port = INGRESS_PORT || VIEW_PORT;
+  if (!port) {
+    return;
+  }
+
+  const server = createServer(async (req, res) => {
+    const send = (status, type, body) => {
+      res.writeHead(status, {
+        "Content-Type": type,
+        "Cache-Control": "no-store",
+      });
+      res.end(body);
+    };
+    const from = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+    if (INGRESS_PORT && from !== SUPERVISOR_ADDRESS) {
+      return send(403, "text/plain", "Forbidden");
+    }
+    if (req.method !== "GET") {
+      return send(405, "text/plain", "Method not allowed");
+    }
+
+    const path = new URL(req.url, "http://localhost").pathname;
+    if (path === "/topology.json") {
+      return topology
+        ? send(200, "application/json", JSON.stringify(topology))
+        : send(503, "application/json", JSON.stringify({ waiting: true }));
+    }
+    const file = VIEW_FILES[path];
+    if (!file) {
+      return send(404, "text/plain", "Not found");
+    }
+    try {
+      send(
+        200,
+        file[1],
+        await readFile(new URL(`./www/${file[0]}`, import.meta.url)),
+      );
+    } catch (error) {
+      logger.error("Could not serve the network page", error);
+      send(500, "text/plain", "Error");
+    }
+  });
+
+  server.on("error", (error) => {
+    logger.error(`Network page server failed on port ${port}`, error);
+  });
+  if (INGRESS_PORT) {
+    server.listen(port, () =>
+      logger.info(`Network page on ingress port ${port}`),
+    );
+  } else {
+    server.listen(port, "127.0.0.1", () =>
+      logger.info(`Network page on http://localhost:${port}`),
+    );
+  }
 }
 
 async function pollFirewalla(fwGroup) {
@@ -728,20 +923,30 @@ async function pollFirewalla(fwGroup) {
   let hostService = new HostService(fwGroup);
   let hosts = await firewallaCall("hosts request", () => hostService.getAll());
 
-  const [uplinkByMac, groupNameById, deviceTypeById] = await Promise.all([
-    getUplinkByMac(fwGroup),
+  const [tree, groupNameById, deviceTypeById] = await Promise.all([
+    getNetworkTree(fwGroup),
     getGroupNameById(fwGroup),
     getDeviceTypeById(fwGroup),
   ]);
   let devices = processHosts(hosts, {
-    uplinkByMac,
+    uplinkByMac: buildUplinkByMac(tree),
     groupNameById,
     deviceTypeById,
   });
+  topology = buildTopology(
+    hosts.hosts || [],
+    tree,
+    groupNameById,
+    deviceTypeById,
+  );
 
   if (DEBUG_LOCAL) {
-    console.log(JSON.stringify(devices, 0, 2));
-    process.exit();
+    // With the network page running locally, keep polling for it instead of
+    // printing the sensors once.
+    if (!VIEW_PORT) {
+      console.log(JSON.stringify(devices, 0, 2));
+      process.exit();
+    }
   } else {
     const keepEntityIds = devices.map((d) => d.id).filter((id) => !!id);
     await cleanupFirewallaDevices(keepEntityIds);
@@ -786,6 +991,7 @@ async function queryFirewalla() {
   }
 }
 
+startViewServer();
 await queryFirewalla();
 setInterval(async function () {
   await queryFirewalla();

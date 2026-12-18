@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firewalla network</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --nested: #f7f8fa;
+    --border: #dfe2e7;
+    --text: #1d2129;
+    --muted: #6b7280;
+    --accent: #0b7fbf;
+    --chip: #e8eef5;
+    --good: #2e9d57;
+    --fair: #d39b16;
+    --poor: #d0453b;
+    --off: #c9ccd2;
+    --match: #fff3bf;
+    --line: #b9c0ca;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --card: #1b1f25;
+      --nested: #20252c;
+      --border: #2d333b;
+      --text: #e6e8eb;
+      --muted: #8b939e;
+      --accent: #4fb3ea;
+      --chip: #2a313a;
+      --good: #47b36b;
+      --fair: #d9a92f;
+      --poor: #e0605a;
+      --off: #3a414b;
+      --match: #4a4119;
+      --line: #46505c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px 20px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .stats { color: var(--muted); font-size: 13px; }
+  footer {
+    padding: 0 20px 16px;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: right;
+  }
+  input[type="search"] {
+    width: 240px;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+  }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filters button {
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .filters button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  main { padding: 16px 20px 40px; }
+  @media (max-width: 600px) {
+    header { padding: 8px 12px; gap: 6px 10px; position: static; }
+    header h1 { font-size: 16px; }
+    input[type="search"] { flex: 1 1 160px; width: auto; }
+    .filters { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+    .filters button { flex: none; }
+    .stats { width: 100%; font-size: 12px; }
+    footer { padding: 0 10px 12px; }
+    main { padding: 12px 10px 32px; }
+    .card { padding: 8px 10px 10px; }
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px 12px;
+  }
+  .card { position: relative; }
+  .card .card { background: var(--nested); margin-top: 18px; }
+  /* The interface a box or device connects through: a tab on a box's top-left
+     border, and a tag at the start of a device's row. */
+  .iface {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--card);
+    color: var(--muted);
+    font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: nowrap;
+  }
+  .card > .tab { position: absolute; top: -10px; left: 12px; }
+  .card .card > .tab { background: var(--nested); }
+  .row .iface { min-width: 52px; text-align: center; }
+  .card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .kind {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .card-head .name { font-weight: 600; font-size: 15px; }
+  .card-head .meta { color: var(--muted); font-size: 12px; }
+
+  .link, .drop { position: relative; }
+  .link { height: 32px; }
+  .link::before, .drop::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 2px;
+    height: 32px;
+    margin-left: -1px;
+    background: var(--line);
+  }
+  .drop { padding-top: 32px; }
+  .drop::before { top: 0; height: 32px; }
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(var(--cols), minmax(260px, 1fr));
+    gap: 0 12px;
+    align-items: start;
+  }
+
+  /* Stacked: boxes one under another, each branching off a line down the
+     left from the box above. */
+  .columns.stacked {
+    display: block;
+    margin-top: 0;
+    padding: 0 0 0 26px;
+  }
+  .columns.stacked .drop { padding-top: 18px; }
+  .columns.stacked .drop::before {
+    top: 36px;
+    left: -12px;
+    width: 12px;
+    height: 2px;
+    margin: 0;
+  }
+  .columns.stacked .drop::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -12px;
+    z-index: 1;
+    width: 2px;
+    background: var(--line);
+  }
+  .columns.stacked .drop:last-child::after { bottom: auto; height: 38px; }
+  /* Space under a hub's devices, so the lines below meet its edge clear of
+     any one device. */
+  .card.hub { padding-bottom: 22px; }
+
+  .section { margin-top: 10px; }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 2px 4px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .wide .rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    column-gap: 40px;
+  }
+  /* In a full-width card each device is a grid cell, so its port or signal sits
+     beside its own text rather than at the cell's edge, next to the neighbour. */
+  .wide .row { gap: 14px; }
+  .wide .row .main { flex: 0 1 auto; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  .row.match { background: var(--match); border-radius: 4px; }
+  .row .main { flex: 1; min-width: 0; }
+  .row .title {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .row .title span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .row .sub {
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip {
+    flex: none;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--chip);
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .side { flex: none; color: var(--muted); font-size: 12px; text-align: right; }
+  svg.icon { flex: none; width: 20px; height: 20px; fill: var(--muted); }
+  .card-head svg.icon { width: 18px; height: 18px; fill: var(--accent); align-self: center; }
+
+  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+  .bars i { display: block; width: 3px; border-radius: 1px; background: var(--off); }
+  .bars i:nth-child(1) { height: 4px; }
+  .bars i:nth-child(2) { height: 7px; }
+  .bars i:nth-child(3) { height: 10px; }
+  .bars i:nth-child(4) { height: 12px; }
+  .bars.good i.on { background: var(--good); }
+  .bars.fair i.on { background: var(--fair); }
+  .bars.poor i.on { background: var(--poor); }
+  button.signal {
+    display: inline-flex;
+    align-items: center;
+    min-width: 30px;
+    justify-content: flex-end;
+    padding: 2px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  button.signal:hover { background: var(--chip); }
+  .rssi { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .rssi.good { color: var(--good); }
+  .rssi.fair { color: var(--fair); }
+  .rssi.poor { color: var(--poor); }
+  .rssi small { font-weight: 400; color: var(--muted); }
+
+  details.unplaced { margin-top: 24px; }
+  details.unplaced summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  details.unplaced .card { margin-top: 10px; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Network</h1>
+  <input type="search" id="search" placeholder="Search name, IP, MAC, vendor" autocomplete="off">
+  <div class="filters" id="filters"></div>
+  <span class="stats" id="stats"></span>
+</header>
+<main id="view"></main>
+<footer id="updated"></footer>
+
+<script src="icons.js"></script>
+<script>
+"use strict";
+
+// The network from the add-on: devices, each naming its uplink. Replaced on
+// every refresh.
+let data = { devices: [] };
+let byMac = new Map();
+let childrenOf = new Map();
+
+function setData(next) {
+  data = next;
+  byMac = new Map(data.devices.map((d) => [d.mac, d]));
+  childrenOf = new Map();
+  for (const d of data.devices) {
+    if (!d.uplink) continue;
+    if (!childrenOf.has(d.uplink.mac)) childrenOf.set(d.uplink.mac, []);
+    childrenOf.get(d.uplink.mac).push(d);
+  }
+}
+const isInfra = (d) => d.kind !== "device";
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
+
+const state = { query: "", group: null, showRssi: false, unplacedOpen: false };
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+
+function matches(d) {
+  if (state.group === "") {
+    if (d.groups.length) return false;
+  } else if (state.group && !d.groups.includes(state.group)) {
+    return false;
+  }
+  if (!state.query) return true;
+  const hay = [d.name, d.ip, d.mac, d.vendor, d.typeName].filter(Boolean).join(" ").toLowerCase();
+  return hay.includes(state.query);
+}
+
+// Signal strength as bars, or as its dBm value; clicking any of them switches
+// every one on the page.
+function signal(rssi) {
+  if (rssi == null) return null;
+  const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  const quality = level >= 3 ? "good" : level === 2 ? "fair" : "poor";
+  const shown = state.showRssi
+    ? el("span", { class: `rssi ${quality}` }, rssi, el("small", {}, " dBm"))
+    : el("span", { class: `bars ${quality}` },
+        [1, 2, 3, 4].map((i) => el("i", { class: i <= level ? "on" : null })));
+  const button = el("button", {
+    type: "button",
+    class: "signal",
+    title: state.showRssi ? "Show signal bars" : `${rssi} dBm (click to show values)`,
+  }, shown);
+  button.addEventListener("click", () => {
+    state.showRssi = !state.showRssi;
+    render();
+  });
+  return button;
+}
+
+const BAND = { "2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz" };
+
+function ago(iso) {
+  if (!iso) return null;
+  const minutes = Math.round((Date.parse(data.generated) - Date.parse(iso)) / 60000);
+  if (minutes < 60) return `${Math.max(minutes, 0)} min ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
+  return `${Math.round(minutes / 1440)} days ago`;
+}
+
+// A Material Design icon by name, as inline SVG.
+function icon(name, title) {
+  const path = (window.ICON_PATHS || {})[name];
+  if (!path) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  if (title) {
+    const t = document.createElementNS(ns, "title");
+    t.textContent = title;
+    svg.append(t);
+  }
+  const p = document.createElementNS(ns, "path");
+  p.setAttribute("d", path);
+  svg.append(p);
+  return svg;
+}
+
+const typeIcon = (d) =>
+  icon((window.TYPE_ICONS || {})[d.type] || (window.KIND_ICONS || {}).none, d.typeName || "No type");
+
+function row(d, { showBand, showSeen } = {}) {
+  const u = d.uplink;
+  let side = null;
+  if (u?.medium === "wifi") {
+    side = el("span", { class: "side" },
+      showBand && u.band ? el("span", { class: "chip" }, BAND[u.band] || u.band) : null,
+      " ", signal(u.rssi));
+  } else if (showSeen) {
+    side = el("span", { class: "side" }, ago(d.lastActive));
+  }
+  return el("li", { class: `row${state.query && matches(d) ? " match" : ""}`, title: d.mac },
+    u?.medium === "wired" ? el("span", { class: "iface" }, portName(u.port) || "wired") : null,
+    typeIcon(d),
+    el("div", { class: "main" },
+      el("div", { class: "title" }, el("span", {}, d.name), d.groups.map((g) => el("span", { class: "chip" }, g))),
+      el("div", { class: "sub" }, d.ip)),
+    side);
+}
+
+// A device's section: its Wi-Fi network, or "Wired". Networks with the most
+// devices come first, wired last.
+function sections(devices) {
+  const groups = new Map();
+  for (const d of devices) {
+    const key = d.uplink.medium === "wifi" ? d.uplink.ssid || "Wi-Fi" : "Wired";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(d);
+  }
+  return [...groups.entries()]
+    .sort(([a, x], [b, y]) => (a === "Wired") - (b === "Wired") || y.length - x.length || a.localeCompare(b))
+    .map(([name, ds]) => {
+      const showBand = new Set(ds.map((d) => d.uplink.band).filter(Boolean)).size > 1;
+      return el("div", { class: "section" },
+        el("div", { class: "section-head" }, el("span", {}, name), el("span", {}, ds.length)),
+        el("ul", { class: "rows" }, ds.sort(name === "Wired" ? byPort : byName).map((d) => row(d, { showBand }))));
+    });
+}
+
+function portName(port) {
+  return port ? (/^\d+$/.test(port) ? `port ${port}` : port) : null;
+}
+
+// The interface a box connects through: its port, or Wi-Fi for a wireless
+// backhaul, whose port (ath0) means nothing to a reader.
+function uplinkLabel(d) {
+  const u = d.uplink;
+  if (!u) return null;
+  return u.medium === "wifi" ? "Wi-Fi" : portName(u.port);
+}
+
+// Whether a node or anything below it passes the filters.
+function visible(d) {
+  if (matches(d)) return true;
+  return (childrenOf.get(d.mac) || []).some(visible);
+}
+
+// Ports in number order, then any named port (eth0), then by name.
+function byPort(a, b) {
+  const num = (d) => (/^\d+$/.test(d.uplink?.port || "") ? Number(d.uplink.port) : Infinity);
+  return num(a) - num(b) || (a.uplink?.port || "").localeCompare(b.uplink?.port || "") || byName(a, b);
+}
+
+function card(d, { wide = false, hub = false } = {}) {
+  const kids = childrenOf.get(d.mac) || [];
+  const devices = kids.filter((k) => !isInfra(k) && matches(k));
+  const infra = kids.filter((k) => isInfra(k) && visible(k)).sort(byPort);
+  const total = kids.filter((k) => !isInfra(k)).length;
+  const iface = uplinkLabel(d);
+  const node = el("section", { class: `card${wide ? " wide" : ""}${hub ? " hub" : ""}` },
+    iface ? el("span", { class: "iface tab" }, iface) : null,
+    el("div", { class: "card-head" },
+      icon((window.KIND_ICONS || {})[d.kind]),
+      el("span", { class: "kind" }, KIND_LABEL[d.kind] || d.kind),
+      el("span", { class: "name" }, d.name),
+      el("span", { class: "meta" }, [d.ip, total ? `${total} devices` : null].filter(Boolean).join(" · "))),
+    sections(devices));
+  return { node, infra };
+}
+
+// Down the tree, a node with one AP or switch below it stacks it full width
+// underneath; one with several lays them out as columns in a single row, each
+// hanging on a line from the node's bottom edge, which leaves space under its
+// devices so that no line seems to come from one of them. Inside a column
+// everything nests.
+function renderTop(d, into) {
+  const spread = (childrenOf.get(d.mac) || []).filter((k) => isInfra(k) && visible(k)).length > 1;
+  const { node, infra } = card(d, { wide: true, hub: spread });
+  into.append(node);
+  if (infra.length === 1) {
+    into.append(el("div", { class: "link" }));
+    renderTop(infra[0], into);
+  } else if (spread) {
+    const row = el("div", { class: "columns" }, infra.map((child) => el("div", { class: "drop" }, renderNested(child))));
+    row.style.setProperty("--cols", infra.length);
+    into.append(row);
+  }
+}
+
+function renderNested(d) {
+  const { node, infra } = card(d);
+  for (const child of infra) node.append(renderNested(child));
+  return node;
+}
+
+// Columns hang side by side when they fit at their minimum width, and stack
+// down a line on the left otherwise, as on a phone.
+const COLUMN_MIN = 260;
+const COLUMN_GAP = 12;
+
+function fitColumns() {
+  for (const row of document.querySelectorAll(".columns")) {
+    const cols = Number(row.style.getPropertyValue("--cols"));
+    const needed = cols * COLUMN_MIN + (cols - 1) * COLUMN_GAP;
+    row.classList.toggle("stacked", row.parentElement.clientWidth < needed);
+  }
+}
+
+let fitPending = false;
+window.addEventListener("resize", () => {
+  if (fitPending) return;
+  fitPending = true;
+  requestAnimationFrame(() => {
+    fitPending = false;
+    fitColumns();
+  });
+});
+
+function render() {
+  const view = document.getElementById("view");
+  view.replaceChildren();
+  const roots = data.devices.filter((d) => d.kind === "box" || (isInfra(d) && !d.uplink)).filter(visible);
+  roots.forEach((root) => renderTop(root, view));
+
+  const unplaced = data.devices.filter((d) => !d.uplink && d.kind === "device" && matches(d)).sort(byName);
+  if (unplaced.length) {
+    const details = el("details", { class: "unplaced", open: state.unplacedOpen ? "" : null },
+      el("summary", {}, `Not connected to a Firewalla AP or switch (${unplaced.length})`),
+      el("section", { class: "card wide" },
+        el("ul", { class: "rows" }, unplaced.map((d) => row(d, { showSeen: true })))));
+    // Stays open or closed across refreshes.
+    details.addEventListener("toggle", () => (state.unplacedOpen = details.open));
+    view.append(details);
+  }
+  if (!roots.length && !unplaced.length) view.append(el("div", { class: "empty" }, "No devices match."));
+
+  const placed = data.devices.filter((d) => d.uplink && d.kind === "device");
+  const wifi = placed.filter((d) => d.uplink.medium === "wifi").length;
+  document.getElementById("stats").textContent =
+    `${placed.length} connected · ${wifi} Wi-Fi · ${placed.length - wifi} wired · ${unplaced.length} not connected`;
+  fitColumns();
+}
+
+function renderFilters() {
+  const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
+  const options = [["All", null], ...groups.map((g) => [g, g]), ["No group", ""]];
+  const box = document.getElementById("filters");
+  box.replaceChildren(...options.map(([label, value]) =>
+    el("button", { type: "button", "aria-pressed": String(state.group === value) }, label)));
+  [...box.children].forEach((button, i) => button.addEventListener("click", () => {
+    state.group = options[i][1];
+    renderFilters();
+    render();
+  }));
+}
+
+document.getElementById("search").addEventListener("input", (event) => {
+  state.query = event.target.value.trim().toLowerCase();
+  render();
+});
+// Fetch the network from the add-on, then again each poll interval. A failed
+// fetch keeps what is shown and says so.
+async function load() {
+  const footer = document.getElementById("updated");
+  try {
+    const response = await fetch("topology.json", { cache: "no-store" });
+    if (response.status === 503) {
+      footer.textContent = "Waiting for the first poll of the Firewalla box";
+    } else if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    } else {
+      setData(await response.json());
+      renderFilters();
+      render();
+      footer.textContent = `Updated ${new Date(data.generated).toLocaleString()}`;
+    }
+  } catch (error) {
+    footer.textContent = data.generated
+      ? `Could not refresh (${error.message}); showing ${new Date(data.generated).toLocaleString()}`
+      : `Could not load the network (${error.message})`;
+  }
+  setTimeout(load, Math.max(15, data.interval || 60) * 1000);
+}
+
+renderFilters();
+load();
+</script>
+</body>
+</html>

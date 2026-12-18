@@ -12,6 +12,7 @@ RUN apk add --no-cache nodejs npm
 
 COPY package.json /
 COPY app.js /
+COPY www /www
 RUN npm install --unsafe-perm
 
 

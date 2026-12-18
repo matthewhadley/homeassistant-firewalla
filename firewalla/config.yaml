@@ -8,6 +8,11 @@ stdin: true
 hassio_api: true
 homeassistant_api: true
 host_network: true
+# The network page in the sidebar. On the host network the Supervisor picks
+# the port, which run.sh passes on.
+ingress: true
+ingress_port: 0
+panel_icon: mdi:lan
 options:
   firewalla_ip: null
   public_key_string: null

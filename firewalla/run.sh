@@ -11,6 +11,7 @@ FIREWALLA_HA_TOKEN="$(bashio::config 'ha_token')"
 FIREWALLA_INTERVAL="$(bashio::config 'interval')"
 FIREWALLA_HIDE_DEVICES_WITHOUT_IP="$(bashio::config 'hide_devices_without_ip')"
 FIREWALLA_DEBUG="$(bashio::config 'debug')"
+FIREWALLA_INGRESS_PORT="$(bashio::addon.ingress_port)"
 
 export FIREWALLA_VERSION
 export FIREWALLA_IP
@@ -20,6 +21,7 @@ export FIREWALLA_HA_TOKEN
 export FIREWALLA_INTERVAL
 export FIREWALLA_HIDE_DEVICES_WITHOUT_IP
 export FIREWALLA_DEBUG
+export FIREWALLA_INGRESS_PORT
 
 bashio::log.info "Starting node service."
 npm run --silent start
