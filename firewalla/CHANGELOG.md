@@ -1,3 +1,9 @@
+## [4.5.0] - 2026-12-18
+
+### Added
+
+- add `groups` and `device_type` device attributes: the Firewalla device groups each device is in, and the type Firewalla detected for it
+
 ## [4.4.1] - 2026-10-25
 
 ### Fixed
