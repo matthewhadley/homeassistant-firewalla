@@ -1,3 +1,9 @@
+## [5.0.0] - 2026-12-18
+
+### Added
+
+- add a Firewalla network page to the Home Assistant sidebar: the Firewalla box, switches and APs with the devices connected through each, grouped by Wi-Fi network, with ports, signal strength, device groups and device type icons, searchable and refreshed every poll
+
 ## [4.6.0] - 2026-12-18
 
 ### Added
