@@ -1,3 +1,9 @@
+## [6.2.0] - 2026-12-18
+
+### Added
+
+- add a weak signal filter to the network page, showing only Wi-Fi devices at -70 dBm or weaker
+
 ## [6.1.0] - 2026-12-18
 
 ### Changed
