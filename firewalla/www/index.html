@@ -130,6 +130,7 @@
   .card > .tab { position: absolute; top: -10px; left: 12px; }
   .card .card > .tab { background: var(--nested); }
   .row .iface { min-width: 52px; text-align: center; }
+  .side .iface { font-size: 10px; }
   .card-head {
     display: flex;
     align-items: baseline;
@@ -223,13 +224,16 @@
   }
   .row.match { background: var(--match); border-radius: 4px; }
   .row .main { flex: 1; min-width: 0; }
+  /* A long name wraps rather than being cut off; its group chips follow it,
+     onto the next line when there is no room. */
   .row .title {
     display: flex;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 2px 6px;
     align-items: center;
-    white-space: nowrap;
   }
-  .row .title span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .row .title span:first-child { overflow-wrap: anywhere; }
+  .row .title .chip { white-space: nowrap; }
   .row .sub {
     color: var(--muted);
     font-size: 12px;
@@ -268,16 +272,17 @@
   .rssi.poor { color: var(--poor); }
   .rssi small { font-weight: 400; color: var(--muted); }
 
-  details.unplaced { margin-top: 24px; }
-  details.unplaced summary {
-    cursor: pointer;
+  .unplaced { margin-top: 24px; }
+  .unplaced h2 {
+    margin: 0;
     color: var(--muted);
+    font-size: inherit;
     font-weight: 600;
   }
-  details.unplaced .card { margin-top: 10px; }
+  .unplaced .card { margin-top: 10px; }
   /* Filled down each column, so the list reads in order of last seen. */
-  details.unplaced .rows { display: block; columns: 260px; column-gap: 40px; }
-  details.unplaced .row { break-inside: avoid; }
+  .unplaced .rows { display: block; columns: 260px; column-gap: 40px; }
+  .unplaced .row { break-inside: avoid; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 </style>
 </head>
@@ -315,7 +320,9 @@ const isInfra = (d) => d.kind !== "device";
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 
-const state = { query: "", group: null, dhcp: null, unplacedOpen: false };
+// groups: the selected device groups, "" standing for no group. Empty shows
+// every device; otherwise a device shows if it is in any of them.
+const state = { query: "", groups: new Set(), dhcp: null };
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -333,10 +340,11 @@ function el(tag, attrs = {}, ...children) {
 
 function matches(d) {
   if (state.dhcp && d.dhcp !== state.dhcp) return false;
-  if (state.group === "") {
-    if (d.groups.length) return false;
-  } else if (state.group && !d.groups.includes(state.group)) {
-    return false;
+  if (state.groups.size) {
+    const inGroup = d.groups.length
+      ? d.groups.some((g) => state.groups.has(g))
+      : state.groups.has("");
+    if (!inGroup) return false;
   }
   if (!state.query) return true;
   const hay = [d.name, d.ip, d.mac, d.vendor, d.typeName].filter(Boolean).join(" ").toLowerCase();
@@ -385,9 +393,10 @@ function icon(name, title) {
 const typeIcon = (d) =>
   icon((window.TYPE_ICONS || {})[d.type] || (window.KIND_ICONS || {}).none, d.typeName || "No type");
 
-// Under the name: the address and its type, then the MAC. On the right: the
-// Wi-Fi signal, and under it when the device was last active, amber once that
-// is over 10 minutes ago. Offline devices are all quiet, so theirs stays plain.
+// Under the name: the address and its type, then the MAC. On the right: how
+// the device connects, its switch port or Wi-Fi signal, and under it when it
+// was last active, amber once that is over 10 minutes ago. Offline devices
+// are all quiet, so theirs stays plain.
 function row(d, { showBand, offline } = {}) {
   const u = d.uplink;
   const when = since(d.lastActive);
@@ -400,14 +409,15 @@ function row(d, { showBand, offline } = {}) {
   const active = when
     ? el("span", { class: `when${!offline && isStale(d.lastActive) ? " stale" : ""}` }, when === "now" ? "now" : `${when} ago`)
     : null;
+  const port = u?.medium === "wired" ? el("span", { class: "iface" }, portName(u.port) || "wired") : null;
+  const connection = wifi || port;
   return el("li", { class: `row${state.query && matches(d) ? " match" : ""}` },
-    u?.medium === "wired" ? el("span", { class: "iface" }, portName(u.port) || "wired") : null,
     typeIcon(d),
     el("div", { class: "main" },
       el("div", { class: "title" }, el("span", {}, d.name), d.groups.map((g) => el("span", { class: "chip" }, g))),
       el("div", { class: "sub" }, join(d.ip, d.dhcp)),
       el("div", { class: "sub mono" }, d.mac)),
-    wifi || active ? el("span", { class: "side" }, wifi, active) : null);
+    connection || active ? el("span", { class: "side" }, connection, active) : null);
 }
 
 // A device's section: its Wi-Fi network, or "Wired". Networks with the most
@@ -530,13 +540,10 @@ function render() {
     .filter((d) => !d.uplink && d.kind === "device" && matches(d))
     .sort((a, b) => seen(b) - seen(a) || byName(a, b));
   if (unplaced.length) {
-    const details = el("details", { class: "unplaced", open: state.unplacedOpen ? "" : null },
-      el("summary", {}, `Not connected to a Firewalla AP or switch (${unplaced.length})`),
+    view.append(el("section", { class: "unplaced" },
+      el("h2", {}, `Not connected to a Firewalla AP or switch (${unplaced.length})`),
       el("section", { class: "card wide" },
-        el("ul", { class: "rows" }, unplaced.map((d) => row(d, { offline: true })))));
-    // Stays open or closed across refreshes.
-    details.addEventListener("toggle", () => (state.unplacedOpen = details.open));
-    view.append(details);
+        el("ul", { class: "rows" }, unplaced.map((d) => row(d, { offline: true }))))));
   }
   if (!roots.length && !unplaced.length) view.append(el("div", { class: "empty" }, "No devices match."));
 
@@ -547,26 +554,34 @@ function render() {
   fitColumns();
 }
 
-// Filter buttons: device groups, then address type. The two combine.
+// Filter buttons: device groups, any number of them, then address type, one
+// at a time. The two combine.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
-  const button = (label, key, value) => {
-    const b = el("button", { type: "button", "aria-pressed": String(state[key] === value) }, label);
+  const button = (label, pressed, onClick) => {
+    const b = el("button", { type: "button", "aria-pressed": String(pressed) }, label);
     b.addEventListener("click", () => {
-      state[key] = value;
+      onClick();
       renderFilters();
       render();
     });
     return b;
   };
+  const group = (label, value) =>
+    button(label, state.groups.has(value), () => {
+      if (!state.groups.delete(value)) state.groups.add(value);
+    });
+  const address = (label, value) => button(label, state.dhcp === value, () => (state.dhcp = value));
+  // A group that no device is in any more stops filtering.
+  for (const g of state.groups) if (g && !groups.includes(g)) state.groups.delete(g);
   document.getElementById("filters").replaceChildren(
-    button("All", "group", null),
-    ...groups.map((g) => button(g, "group", g)),
-    button("No group", "group", ""),
+    button("All", !state.groups.size, () => state.groups.clear()),
+    ...groups.map((g) => group(g, g)),
+    group("No group", ""),
     el("span", { class: "divider" }),
-    button("Any address", "dhcp", null),
-    button("Static", "dhcp", "static"),
-    button("Dynamic", "dhcp", "dynamic"));
+    address("Any address", null),
+    address("Static", "static"),
+    address("Dynamic", "dynamic"));
 }
 
 document.getElementById("search").addEventListener("input", (event) => {
