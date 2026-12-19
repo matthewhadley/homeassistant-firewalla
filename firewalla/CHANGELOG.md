@@ -1,3 +1,9 @@
+## [6.7.0] - 2026-12-19
+
+### Added
+
+- show the Ethernet ports of the box, each switch and each AP on the network page: which have a device Firewalla knows, a live link with none it knows, or nothing, and which is the uplink, with the port, speed and what is on it on hover
+
 ## [6.6.0] - 2026-12-19
 
 ### Added
