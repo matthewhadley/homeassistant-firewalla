@@ -15,12 +15,14 @@ Search by name, IP, MAC or vendor, and filter by:
 
 - Firewalla device group, any number at once
 - static or dynamic address
-- wired or Wi-Fi connection
+- wired, Wi-Fi or not connected through a Firewalla AP or switch
 - weak signal: Wi-Fi devices at -70 dBm or weaker, which the Firewalla app
   doesn't call good
 
 With no filter pressed every device shows, and the filters combine. Each
-browser or phone remembers its own filter selections.
+filter shows how many devices it would show alongside the others and the
+search; All shows how many are showing, and clears every filter and the
+search. Each browser or phone remembers its own filter selections.
 
 The layout comes from Firewalla's own APs and switches. Without them, every
 device is listed under "Not connected to a Firewalla AP or switch".

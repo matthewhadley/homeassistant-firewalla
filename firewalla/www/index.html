@@ -57,8 +57,6 @@
     border-bottom: 1px solid var(--border);
   }
   header h1 { margin: 0; font-size: 18px; font-weight: 600; }
-  /* At the end of the top row, pushed to the right. */
-  .stats { margin-left: auto; color: var(--muted); font-size: 13px; }
   footer {
     padding: 0 20px 16px;
     color: var(--muted);
@@ -98,6 +96,16 @@
     border-color: var(--accent);
     color: #fff;
   }
+  /* How many devices the button shows with the other filters as they are. */
+  .filters .count {
+    display: inline-block;
+    margin-left: 5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+  }
+  .filters button[aria-pressed="true"] .count { color: inherit; opacity: .8; }
+  .filters button.none { opacity: .5; }
   main { padding: 16px 20px 40px; }
   @media (max-width: 600px) {
     header { padding: 8px 12px; gap: 6px 10px; position: static; }
@@ -105,7 +113,6 @@
     input[type="search"] { flex: 1 1 160px; width: auto; }
     .filters { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
     .filters button { flex: none; }
-    .stats { width: 100%; font-size: 12px; }
     footer { padding: 0 10px 12px; }
     main { padding: 12px 10px 32px; }
     .card { padding: 8px 10px 10px; }
@@ -295,7 +302,6 @@
   <h1>Network</h1>
   <input type="search" id="search" placeholder="Search name, IP, MAC, vendor" autocomplete="off">
   <div class="filters" id="filters"></div>
-  <span class="stats" id="stats"></span>
   <div class="filters groups" id="groups"></div>
 </header>
 <main id="view"></main>
@@ -327,7 +333,8 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 
 // groups: the selected device groups, "" standing for no group. Empty shows
 // every device; otherwise a device shows if it is in any of them.
-// dhcp: "static" or "dynamic"; medium: "wired" or "wifi"; null for either.
+// dhcp: "static" or "dynamic"; medium: "wired", "wifi" or "none" for not
+// connected through Firewalla's gear; null for any.
 // weak: only Wi-Fi devices whose signal is below good.
 const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false };
 
@@ -342,7 +349,7 @@ function loadFilters() {
     const saved = JSON.parse(localStorage.getItem(FILTERS_KEY)) || {};
     if (Array.isArray(saved.groups)) state.groups = new Set(saved.groups.filter((g) => typeof g === "string"));
     if (["static", "dynamic"].includes(saved.dhcp)) state.dhcp = saved.dhcp;
-    if (["wired", "wifi"].includes(saved.medium)) state.medium = saved.medium;
+    if (["wired", "wifi", "none"].includes(saved.medium)) state.medium = saved.medium;
     state.weak = saved.weak === true;
   } catch {
     // Unreadable or unavailable storage: start with no filters.
@@ -376,11 +383,17 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-function matches(d) {
-  if (state.weak && !isWeak(d)) return false;
-  if (state.dhcp && d.dhcp !== state.dhcp) return false;
-  if (state.medium && d.uplink?.medium !== state.medium) return false;
-  if (state.groups.size) {
+// How a device connects: "wired", "wifi", or "none" for a device the tree
+// doesn't place. The box has no uplink and is none of these.
+const mediumOf = (d) => d.uplink?.medium || (d.kind === "device" ? "none" : null);
+
+// Whether a device passes the filters and search; skip leaves one filter out,
+// for counting what pressing one of its buttons would show.
+function matches(d, skip) {
+  if (skip !== "weak" && state.weak && !isWeak(d)) return false;
+  if (skip !== "dhcp" && state.dhcp && d.dhcp !== state.dhcp) return false;
+  if (skip !== "medium" && state.medium && mediumOf(d) !== state.medium) return false;
+  if (skip !== "groups" && state.groups.size) {
     const inGroup = d.groups.length
       ? d.groups.some((g) => state.groups.has(g))
       : state.groups.has("");
@@ -592,21 +605,29 @@ function render() {
   }
   if (!roots.length && !unplaced.length) view.append(el("div", { class: "empty" }, "No devices match."));
 
-  const placed = data.devices.filter((d) => d.uplink && d.kind === "device");
-  const wifi = placed.filter((d) => d.uplink.medium === "wifi").length;
-  document.getElementById("stats").textContent =
-    `${placed.length} connected · ${wifi} Wi-Fi · ${placed.length - wifi} wired · ${unplaced.length} not connected`;
   fitColumns();
 }
 
-// Filter buttons: address type and connection, one of each or neither, a
+// Filter buttons: All, counting the devices shown and clearing every filter
+// and the search; address type and connection, one of each or neither, a
 // second click turning it off, and weak signal on or off, beside the search;
 // device groups, any number of them, on their own row. With none pressed every
-// device shows, and they combine.
+// device shows, and they combine. Each counts the devices it shows together
+// with the other filters and the search; a group's count leaves the other
+// groups out, since any of them can match.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
-  const button = (label, pressed, onClick) => {
-    const b = el("button", { type: "button", "aria-pressed": String(pressed) }, label);
+  const devices = data.devices.filter((d) => d.kind === "device");
+  // A count and, to size it, the most it can be: filters only take devices away,
+  // so that is the count with none on. Room for that many digits keeps each
+  // button the same width as the counts change.
+  const count = (skip, test) => ({
+    n: devices.filter((d) => matches(d, skip) && test(d)).length,
+    digits: String(devices.filter(test).length).length,
+  });
+  const button = (label, pressed, onClick, { n, digits }) => {
+    const b = el("button", { type: "button", "aria-pressed": String(pressed), class: n ? null : "none" },
+      label, el("span", { class: "count", style: `min-width: ${digits}ch` }, n));
     b.addEventListener("click", () => {
       onClick();
       saveFilters();
@@ -618,9 +639,11 @@ function renderFilters() {
   const group = (label, value) =>
     button(label, state.groups.has(value), () => {
       if (!state.groups.delete(value)) state.groups.add(value);
-    });
+    }, count("groups", (d) => (value ? d.groups.includes(value) : !d.groups.length)));
+  const field = { dhcp: (d) => d.dhcp, medium: mediumOf };
   const oneOf = (label, key, value) =>
-    button(label, state[key] === value, () => (state[key] = state[key] === value ? null : value));
+    button(label, state[key] === value, () => (state[key] = state[key] === value ? null : value),
+      count(key, (d) => field[key](d) === value));
   // A group that no device is in any more stops filtering, once there is data
   // to tell.
   if (data.generated) {
@@ -629,18 +652,27 @@ function renderFilters() {
   document.getElementById("groups").replaceChildren(
     ...groups.map((g) => group(g, g)),
     group("No group", ""));
+  const anyFilter = state.query || state.groups.size || state.dhcp || state.medium || state.weak;
+  const all = button("All", !anyFilter, () => {
+    Object.assign(state, { query: "", groups: new Set(), dhcp: null, medium: null, weak: false });
+    document.getElementById("search").value = "";
+  }, count(null, () => true));
   document.getElementById("filters").replaceChildren(
+    all,
+    el("span", { class: "divider" }),
     oneOf("Static", "dhcp", "static"),
     oneOf("Dynamic", "dhcp", "dynamic"),
     el("span", { class: "divider" }),
     oneOf("Wired", "medium", "wired"),
     oneOf("Wi-Fi", "medium", "wifi"),
+    oneOf("Not connected", "medium", "none"),
     el("span", { class: "divider" }),
-    button(`Weak signal (${data.devices.filter(isWeak).length})`, state.weak, () => (state.weak = !state.weak)));
+    button("Weak signal", state.weak, () => (state.weak = !state.weak), count("weak", isWeak)));
 }
 
 document.getElementById("search").addEventListener("input", (event) => {
   state.query = event.target.value.trim().toLowerCase();
+  renderFilters();
   render();
 });
 // Fetch the network from the add-on, then again each poll interval. A failed
