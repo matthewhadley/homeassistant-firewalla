@@ -326,6 +326,37 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 // weak: only Wi-Fi devices whose signal is below good.
 const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false };
 
+// The filters are kept in this browser's storage, so they survive a reload or
+// a visit from the sidebar. The search is not: an old one left in the box
+// would look like missing devices. Under ingress the page shares Home
+// Assistant's origin, hence the prefixed key.
+const FILTERS_KEY = "firewalla-network-filters";
+
+function loadFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTERS_KEY)) || {};
+    if (Array.isArray(saved.groups)) state.groups = new Set(saved.groups.filter((g) => typeof g === "string"));
+    if (["static", "dynamic"].includes(saved.dhcp)) state.dhcp = saved.dhcp;
+    if (["wired", "wifi"].includes(saved.medium)) state.medium = saved.medium;
+    state.weak = saved.weak === true;
+  } catch {
+    // Unreadable or unavailable storage: start with no filters.
+  }
+}
+
+function saveFilters() {
+  try {
+    localStorage.setItem(FILTERS_KEY, JSON.stringify({
+      groups: [...state.groups],
+      dhcp: state.dhcp,
+      medium: state.medium,
+      weak: state.weak,
+    }));
+  } catch {
+    // Storage unavailable: the filters last until the page closes.
+  }
+}
+
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -572,6 +603,7 @@ function renderFilters() {
     const b = el("button", { type: "button", "aria-pressed": String(pressed) }, label);
     b.addEventListener("click", () => {
       onClick();
+      saveFilters();
       renderFilters();
       render();
     });
@@ -583,8 +615,11 @@ function renderFilters() {
     });
   const oneOf = (label, key, value) =>
     button(label, state[key] === value, () => (state[key] = state[key] === value ? null : value));
-  // A group that no device is in any more stops filtering.
-  for (const g of state.groups) if (g && !groups.includes(g)) state.groups.delete(g);
+  // A group that no device is in any more stops filtering, once there is data
+  // to tell.
+  if (data.generated) {
+    for (const g of state.groups) if (g && !groups.includes(g)) state.groups.delete(g);
+  }
   document.getElementById("filters").replaceChildren(
     ...groups.map((g) => group(g, g)),
     group("No group", ""),
@@ -626,6 +661,7 @@ async function load() {
   setTimeout(load, Math.max(15, data.interval || 60) * 1000);
 }
 
+loadFilters();
 renderFilters();
 load();
 </script>
