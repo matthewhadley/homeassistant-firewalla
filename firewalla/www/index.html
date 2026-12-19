@@ -17,8 +17,7 @@
     --good: #2e9d57;
     --fair: #d39b16;
     --poor: #d0453b;
-    --off: #c9ccd2;
-    --match: #fff3bf;
+      --match: #fff3bf;
     --line: #b9c0ca;
   }
   @media (prefers-color-scheme: dark) {
@@ -34,7 +33,6 @@
       --good: #47b36b;
       --fair: #d9a92f;
       --poor: #e0605a;
-      --off: #3a414b;
       --match: #4a4119;
       --line: #46505c;
     }
@@ -66,6 +64,11 @@
     font-size: 12px;
     text-align: right;
   }
+
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .stale { color: var(--fair); }
+  .row .sub + .sub { margin-top: 1px; }
+  .filters .divider { width: 1px; margin: 2px 4px; background: var(--border); }
   input[type="search"] {
     width: 240px;
     padding: 6px 10px;
@@ -210,10 +213,7 @@
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     column-gap: 40px;
   }
-  /* In a full-width card each device is a grid cell, so its port or signal sits
-     beside its own text rather than at the cell's edge, next to the neighbour. */
   .wide .row { gap: 14px; }
-  .wide .row .main { flex: 0 1 auto; }
   .row {
     display: flex;
     align-items: center;
@@ -245,33 +245,23 @@
     color: var(--muted);
     font-size: 11px;
   }
-  .side { flex: none; color: var(--muted); font-size: 12px; text-align: right; }
+  .side {
+    flex: none;
+    align-self: flex-end;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .side .signal { display: flex; align-items: center; gap: 6px; }
+  /* When last active: small and faint, there to check rather than read. */
+  .side .when { font-size: 10px; opacity: .65; }
+  .side .when.stale { opacity: .9; }
   svg.icon { flex: none; width: 20px; height: 20px; fill: var(--muted); }
   .card-head svg.icon { width: 18px; height: 18px; fill: var(--accent); align-self: center; }
 
-  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
-  .bars i { display: block; width: 3px; border-radius: 1px; background: var(--off); }
-  .bars i:nth-child(1) { height: 4px; }
-  .bars i:nth-child(2) { height: 7px; }
-  .bars i:nth-child(3) { height: 10px; }
-  .bars i:nth-child(4) { height: 12px; }
-  .bars.good i.on { background: var(--good); }
-  .bars.fair i.on { background: var(--fair); }
-  .bars.poor i.on { background: var(--poor); }
-  button.signal {
-    display: inline-flex;
-    align-items: center;
-    min-width: 30px;
-    justify-content: flex-end;
-    padding: 2px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-  button.signal:hover { background: var(--chip); }
   .rssi { font-variant-numeric: tabular-nums; font-weight: 600; }
   .rssi.good { color: var(--good); }
   .rssi.fair { color: var(--fair); }
@@ -322,7 +312,7 @@ const isInfra = (d) => d.kind !== "device";
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 
-const state = { query: "", group: null, showRssi: false, unplacedOpen: false };
+const state = { query: "", group: null, dhcp: null, unplacedOpen: false };
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -339,6 +329,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 function matches(d) {
+  if (state.dhcp && d.dhcp !== state.dhcp) return false;
   if (state.group === "") {
     if (d.groups.length) return false;
   } else if (state.group && !d.groups.includes(state.group)) {
@@ -349,37 +340,25 @@ function matches(d) {
   return hay.includes(state.query);
 }
 
-// Signal strength as bars, or as its dBm value; clicking any of them switches
-// every one on the page.
+// Signal strength in dBm: green at -65 or stronger, amber to -75, red below.
 function signal(rssi) {
   if (rssi == null) return null;
-  const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
-  const quality = level >= 3 ? "good" : level === 2 ? "fair" : "poor";
-  const shown = state.showRssi
-    ? el("span", { class: `rssi ${quality}` }, rssi, el("small", {}, " dBm"))
-    : el("span", { class: `bars ${quality}` },
-        [1, 2, 3, 4].map((i) => el("i", { class: i <= level ? "on" : null })));
-  const button = el("button", {
-    type: "button",
-    class: "signal",
-    title: state.showRssi ? "Show signal bars" : `${rssi} dBm (click to show values)`,
-  }, shown);
-  button.addEventListener("click", () => {
-    state.showRssi = !state.showRssi;
-    render();
-  });
-  return button;
+  const quality = rssi >= -65 ? "good" : rssi >= -75 ? "fair" : "poor";
+  return el("span", { class: `rssi ${quality}` }, rssi, el("small", {}, " dBm"));
 }
 
 const BAND = { "2g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz" };
 
-function ago(iso) {
+// When a device was last active, short: "now", "4 min", "3 h", "6 d".
+function since(iso) {
   if (!iso) return null;
-  const minutes = Math.round((Date.parse(data.generated) - Date.parse(iso)) / 60000);
-  if (minutes < 60) return `${Math.max(minutes, 0)} min ago`;
-  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h ago`;
-  return `${Math.round(minutes / 1440)} days ago`;
+  const minutes = Math.floor((Date.parse(data.generated) - Date.parse(iso)) / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)} h`;
+  return `${Math.round(minutes / 1440)} d`;
 }
+const isStale = (iso) => iso && Date.parse(data.generated) - Date.parse(iso) > 10 * 60000;
 
 // A Material Design icon by name, as inline SVG.
 function icon(name, title) {
@@ -403,23 +382,29 @@ function icon(name, title) {
 const typeIcon = (d) =>
   icon((window.TYPE_ICONS || {})[d.type] || (window.KIND_ICONS || {}).none, d.typeName || "No type");
 
-function row(d, { showBand, showSeen } = {}) {
+// Under the name: the address and its type, then the MAC. On the right: the
+// Wi-Fi signal, and under it when the device was last active, amber once that
+// is over 10 minutes ago. Offline devices are all quiet, so theirs stays plain.
+function row(d, { showBand, offline } = {}) {
   const u = d.uplink;
-  let side = null;
-  if (u?.medium === "wifi") {
-    side = el("span", { class: "side" },
-      showBand && u.band ? el("span", { class: "chip" }, BAND[u.band] || u.band) : null,
-      " ", signal(u.rssi));
-  } else if (showSeen) {
-    side = el("span", { class: "side" }, ago(d.lastActive));
-  }
-  return el("li", { class: `row${state.query && matches(d) ? " match" : ""}`, title: d.mac },
+  const when = since(d.lastActive);
+  const join = (...parts) => parts.filter(Boolean).flatMap((part, i) => (i ? [" · ", part] : [part]));
+  const wifi = u?.medium === "wifi"
+    ? el("span", { class: "signal" },
+        showBand && u.band ? el("span", { class: "chip" }, BAND[u.band] || u.band) : null,
+        signal(u.rssi))
+    : null;
+  const active = when
+    ? el("span", { class: `when${!offline && isStale(d.lastActive) ? " stale" : ""}` }, when === "now" ? "now" : `${when} ago`)
+    : null;
+  return el("li", { class: `row${state.query && matches(d) ? " match" : ""}` },
     u?.medium === "wired" ? el("span", { class: "iface" }, portName(u.port) || "wired") : null,
     typeIcon(d),
     el("div", { class: "main" },
       el("div", { class: "title" }, el("span", {}, d.name), d.groups.map((g) => el("span", { class: "chip" }, g))),
-      el("div", { class: "sub" }, d.ip)),
-    side);
+      el("div", { class: "sub" }, join(d.ip, d.dhcp)),
+      el("div", { class: "sub mono" }, d.mac)),
+    wifi || active ? el("span", { class: "side" }, wifi, active) : null);
 }
 
 // A device's section: its Wi-Fi network, or "Wired". Networks with the most
@@ -541,7 +526,7 @@ function render() {
     const details = el("details", { class: "unplaced", open: state.unplacedOpen ? "" : null },
       el("summary", {}, `Not connected to a Firewalla AP or switch (${unplaced.length})`),
       el("section", { class: "card wide" },
-        el("ul", { class: "rows" }, unplaced.map((d) => row(d, { showSeen: true })))));
+        el("ul", { class: "rows" }, unplaced.map((d) => row(d, { offline: true })))));
     // Stays open or closed across refreshes.
     details.addEventListener("toggle", () => (state.unplacedOpen = details.open));
     view.append(details);
@@ -555,17 +540,26 @@ function render() {
   fitColumns();
 }
 
+// Filter buttons: device groups, then address type. The two combine.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
-  const options = [["All", null], ...groups.map((g) => [g, g]), ["No group", ""]];
-  const box = document.getElementById("filters");
-  box.replaceChildren(...options.map(([label, value]) =>
-    el("button", { type: "button", "aria-pressed": String(state.group === value) }, label)));
-  [...box.children].forEach((button, i) => button.addEventListener("click", () => {
-    state.group = options[i][1];
-    renderFilters();
-    render();
-  }));
+  const button = (label, key, value) => {
+    const b = el("button", { type: "button", "aria-pressed": String(state[key] === value) }, label);
+    b.addEventListener("click", () => {
+      state[key] = value;
+      renderFilters();
+      render();
+    });
+    return b;
+  };
+  document.getElementById("filters").replaceChildren(
+    button("All", "group", null),
+    ...groups.map((g) => button(g, "group", g)),
+    button("No group", "group", ""),
+    el("span", { class: "divider" }),
+    button("Any address", "dhcp", null),
+    button("Static", "dhcp", "static"),
+    button("Dynamic", "dhcp", "dynamic"));
 }
 
 document.getElementById("search").addEventListener("input", (event) => {

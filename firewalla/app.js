@@ -107,6 +107,14 @@ function getHostName(host) {
   return host.name || host.bname || host.dhcpName || host.localDomain || null;
 }
 
+// "static" for an address reserved in Firewalla, otherwise "dynamic".
+function getHostDhcp(host) {
+  return (
+    Object.values(host.policy?.ipAllocation?.allocations || {})[0]?.type ||
+    "dynamic"
+  );
+}
+
 function getHostIp(host) {
   return (
     host.ip ||
@@ -380,10 +388,7 @@ function processHosts(
       );
 
       // Extract ipAllocationType
-      const DHCP = host.policy?.ipAllocation?.allocations
-        ? Object.values(host.policy.ipAllocation.allocations)[0]?.type ||
-          "dynamic"
-        : "dynamic";
+      const DHCP = getHostDhcp(host);
 
       return {
         state,
@@ -713,6 +718,7 @@ function buildTopology(hosts, tree, groupNameById, deviceTypeById) {
     return {
       name: getHostName(h),
       ip: getHostIp(h),
+      dhcp: getHostDhcp(h),
       vendor: h.macVendor || null,
       type,
       typeName: typeLabel(type),
