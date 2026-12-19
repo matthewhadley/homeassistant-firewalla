@@ -1,3 +1,13 @@
+## [6.4.0] - 2026-12-18
+
+### Added
+
+- remember the network page's filter selections in each browser or phone
+
+### Changed
+
+- describe the network page's device details and filters in the add-on's documentation
+
 ## [6.3.0] - 2026-12-18
 
 ### Added
