@@ -1,3 +1,9 @@
+## [6.1.0] - 2026-12-18
+
+### Changed
+
+- colour Wi-Fi signal on the network page as the Firewalla app does: green stronger than -70 dBm, amber down to -85, red below
+
 ## [6.0.0] - 2026-12-18
 
 ### Changed
