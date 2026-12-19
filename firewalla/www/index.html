@@ -275,6 +275,9 @@
     font-weight: 600;
   }
   details.unplaced .card { margin-top: 10px; }
+  /* Filled down each column, so the list reads in order of last seen. */
+  details.unplaced .rows { display: block; columns: 260px; column-gap: 40px; }
+  details.unplaced .row { break-inside: avoid; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 </style>
 </head>
@@ -521,7 +524,11 @@ function render() {
   const roots = data.devices.filter((d) => d.kind === "box" || (isInfra(d) && !d.uplink)).filter(visible);
   roots.forEach((root) => renderTop(root, view));
 
-  const unplaced = data.devices.filter((d) => !d.uplink && d.kind === "device" && matches(d)).sort(byName);
+  // Most recently seen first; never seen last, then by name.
+  const seen = (d) => (d.lastActive ? Date.parse(d.lastActive) : 0);
+  const unplaced = data.devices
+    .filter((d) => !d.uplink && d.kind === "device" && matches(d))
+    .sort((a, b) => seen(b) - seen(a) || byName(a, b));
   if (unplaced.length) {
     const details = el("details", { class: "unplaced", open: state.unplacedOpen ? "" : null },
       el("summary", {}, `Not connected to a Firewalla AP or switch (${unplaced.length})`),
