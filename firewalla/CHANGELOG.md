@@ -1,3 +1,9 @@
+## [5.2.0] - 2026-12-18
+
+### Changed
+
+- sort the network page's list of devices not connected to a Firewalla AP or switch by last seen, most recent first, filling down each column
+
 ## [5.1.0] - 2026-12-18
 
 ### Added
