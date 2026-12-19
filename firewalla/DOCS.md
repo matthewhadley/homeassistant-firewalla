@@ -6,9 +6,21 @@ Beta release for testing only.
 
 The add-on adds a Firewalla page to the Home Assistant sidebar showing the
 network as Firewalla sees it: the Firewalla box, then each Firewalla switch and
-AP with the devices connected through it, grouped by Wi-Fi network, with each
-wired device's port and each Wi-Fi device's signal. It refreshes every poll
-interval, and can be searched and filtered by Firewalla device group.
+AP with the devices connected through it, grouped by Wi-Fi network. Each
+device shows its IP and whether that is static or dynamic, its MAC, its switch
+port or Wi-Fi signal, and when it was last active. The page refreshes every
+poll interval.
+
+Search by name, IP, MAC or vendor, and filter by:
+
+- Firewalla device group, any number at once
+- static or dynamic address
+- wired or Wi-Fi connection
+- weak signal: Wi-Fi devices at -70 dBm or weaker, which the Firewalla app
+  doesn't call good
+
+With no filter pressed every device shows, and the filters combine. Each
+browser or phone remembers its own filter selections.
 
 The layout comes from Firewalla's own APs and switches. Without them, every
 device is listed under "Not connected to a Firewalla AP or switch".
