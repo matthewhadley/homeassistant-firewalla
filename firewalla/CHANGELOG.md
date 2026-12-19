@@ -1,3 +1,14 @@
+## [6.6.0] - 2026-12-19
+
+### Added
+
+- show on each network page filter how many devices it would show alongside the other filters and the search
+- add an All filter, counting the devices shown and clearing every filter and the search, and a Not connected filter beside Wired and Wi-Fi
+
+### Changed
+
+- remove the device counts from the top right of the network page, which the filter counts replace
+
 ## [6.5.0] - 2026-12-18
 
 ### Changed
