@@ -322,8 +322,9 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 
 // groups: the selected device groups, "" standing for no group. Empty shows
 // every device; otherwise a device shows if it is in any of them.
+// dhcp: "static" or "dynamic"; medium: "wired" or "wifi"; null for either.
 // weak: only Wi-Fi devices whose signal is below good.
-const state = { query: "", groups: new Set(), dhcp: null, weak: false };
+const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false };
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -342,6 +343,7 @@ function el(tag, attrs = {}, ...children) {
 function matches(d) {
   if (state.weak && !isWeak(d)) return false;
   if (state.dhcp && d.dhcp !== state.dhcp) return false;
+  if (state.medium && d.uplink?.medium !== state.medium) return false;
   if (state.groups.size) {
     const inGroup = d.groups.length
       ? d.groups.some((g) => state.groups.has(g))
@@ -561,8 +563,9 @@ function render() {
   fitColumns();
 }
 
-// Filter buttons: device groups, any number of them, then address type, one
-// at a time, then weak signal on or off. They all combine.
+// Filter buttons: device groups, any number of them; address type and
+// connection, one of each or neither, a second click turning it off; then weak
+// signal on or off. With none pressed every device shows, and they combine.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
   const button = (label, pressed, onClick) => {
@@ -578,17 +581,19 @@ function renderFilters() {
     button(label, state.groups.has(value), () => {
       if (!state.groups.delete(value)) state.groups.add(value);
     });
-  const address = (label, value) => button(label, state.dhcp === value, () => (state.dhcp = value));
+  const oneOf = (label, key, value) =>
+    button(label, state[key] === value, () => (state[key] = state[key] === value ? null : value));
   // A group that no device is in any more stops filtering.
   for (const g of state.groups) if (g && !groups.includes(g)) state.groups.delete(g);
   document.getElementById("filters").replaceChildren(
-    button("All", !state.groups.size, () => state.groups.clear()),
     ...groups.map((g) => group(g, g)),
     group("No group", ""),
     el("span", { class: "divider" }),
-    address("Any address", null),
-    address("Static", "static"),
-    address("Dynamic", "dynamic"),
+    oneOf("Static", "dhcp", "static"),
+    oneOf("Dynamic", "dhcp", "dynamic"),
+    el("span", { class: "divider" }),
+    oneOf("Wired", "medium", "wired"),
+    oneOf("Wi-Fi", "medium", "wifi"),
     el("span", { class: "divider" }),
     button(`Weak signal (${data.devices.filter(isWeak).length})`, state.weak, () => (state.weak = !state.weak)));
 }
