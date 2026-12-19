@@ -57,7 +57,8 @@
     border-bottom: 1px solid var(--border);
   }
   header h1 { margin: 0; font-size: 18px; font-weight: 600; }
-  .stats { color: var(--muted); font-size: 13px; }
+  /* At the end of the top row, pushed to the right. */
+  .stats { margin-left: auto; color: var(--muted); font-size: 13px; }
   footer {
     padding: 0 20px 16px;
     color: var(--muted);
@@ -79,6 +80,9 @@
     font: inherit;
   }
   .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* Device groups get a row of their own under the search, wrapping onto more
+     rows as groups are added. */
+  .filters.groups { width: 100%; }
   .filters button {
     padding: 3px 10px;
     border: 1px solid var(--border);
@@ -292,6 +296,7 @@
   <input type="search" id="search" placeholder="Search name, IP, MAC, vendor" autocomplete="off">
   <div class="filters" id="filters"></div>
   <span class="stats" id="stats"></span>
+  <div class="filters groups" id="groups"></div>
 </header>
 <main id="view"></main>
 <footer id="updated"></footer>
@@ -594,9 +599,10 @@ function render() {
   fitColumns();
 }
 
-// Filter buttons: device groups, any number of them; address type and
-// connection, one of each or neither, a second click turning it off; then weak
-// signal on or off. With none pressed every device shows, and they combine.
+// Filter buttons: address type and connection, one of each or neither, a
+// second click turning it off, and weak signal on or off, beside the search;
+// device groups, any number of them, on their own row. With none pressed every
+// device shows, and they combine.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
   const button = (label, pressed, onClick) => {
@@ -620,10 +626,10 @@ function renderFilters() {
   if (data.generated) {
     for (const g of state.groups) if (g && !groups.includes(g)) state.groups.delete(g);
   }
-  document.getElementById("filters").replaceChildren(
+  document.getElementById("groups").replaceChildren(
     ...groups.map((g) => group(g, g)),
-    group("No group", ""),
-    el("span", { class: "divider" }),
+    group("No group", ""));
+  document.getElementById("filters").replaceChildren(
     oneOf("Static", "dhcp", "static"),
     oneOf("Dynamic", "dhcp", "dynamic"),
     el("span", { class: "divider" }),
