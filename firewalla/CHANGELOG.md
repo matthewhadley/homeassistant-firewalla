@@ -1,3 +1,9 @@
+## [6.5.0] - 2026-12-18
+
+### Changed
+
+- give the network page's group filters a row of their own, wrapping as groups are added, and move the device counts to the right of the search and other filters
+
 ## [6.4.1] - 2026-12-18
 
 ### Fixed
