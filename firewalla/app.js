@@ -656,6 +656,67 @@ async function getNetworkTree(fwGroup) {
   return Array.isArray(status?.info?.tree) ? status.info.tree : [];
 }
 
+// Every Ethernet port on the box and on each Firewalla switch and AP, with its
+// link state, for the network page. Keyed by MAC; the box's under "box", since
+// its MAC is only known from the tree. Empty for what the box doesn't report.
+async function getPortsByMac(fwGroup) {
+  const [switches, aps, interfaces] = await Promise.all([
+    optionalBoxRequest(
+      fwGroup,
+      "switch status request",
+      new FWCmdMessage("fwapc", { method: "GET", path: "/status/switch" }),
+    ),
+    optionalBoxRequest(
+      fwGroup,
+      "AP status request",
+      new FWCmdMessage("fwapc", { method: "GET", path: "/status/ap" }),
+    ),
+    optionalBoxRequest(
+      fwGroup,
+      "network state request",
+      new FWGetMessage("networkState"),
+    ),
+  ]);
+
+  const portsByMac = {};
+  for (const [mac, status] of Object.entries(switches?.info || {})) {
+    if (!Array.isArray(status?.ports)) continue;
+    portsByMac[normalizeMac(mac)] = status.ports
+      .map((port) => ({
+        port: String(port.port),
+        up: port.linkUp === true,
+        speed: Number(port.linkSpeed) || null,
+      }))
+      .sort((a, b) => Number(a.port) - Number(b.port));
+  }
+  for (const [mac, status] of Object.entries(aps?.info || {})) {
+    const eths = Object.entries(status?.eths || {});
+    if (!eths.length) continue;
+    portsByMac[normalizeMac(mac)] = eths
+      .map(([name, eth]) => ({
+        port: name,
+        up: eth?.connected === true,
+        speed: Number(eth?.linkSpeed) || null,
+      }))
+      .sort((a, b) =>
+        a.port.localeCompare(b.port, undefined, { numeric: true }),
+      );
+  }
+
+  // The box's Ethernet ports are its ethN interfaces; the WAN is marked. Their
+  // link state comes as text ("1", "2500").
+  portsByMac.box = Object.entries(interfaces || {})
+    .filter(([name]) => /^eth\d+$/.test(name))
+    .map(([name, intf]) => ({
+      port: name,
+      up: Number(intf?.state?.carrier) === 1,
+      speed: Number(intf?.state?.speed) > 0 ? Number(intf.state.speed) : null,
+      wan: intf?.config?.meta?.type === "wan",
+    }))
+    .sort((a, b) => a.port.localeCompare(b.port, undefined, { numeric: true }));
+  return portsByMac;
+}
+
 // The device groups made in the Firewalla app, fetched each poll so a renamed
 // or new group shows up.
 async function getGroupNameById(fwGroup) {
@@ -688,7 +749,13 @@ async function getDeviceTypeById(fwGroup) {
 // The network page's data: a flat list of the devices Firewalla knows, each
 // naming its uplink (the box, switch or AP it connects through, how, and on
 // which port or Wi-Fi network). Devices the tree doesn't place have none.
-function buildTopology(hosts, tree, groupNameById, deviceTypeById) {
+function buildTopology(
+  hosts,
+  tree,
+  groupNameById,
+  deviceTypeById,
+  portsByMac = {},
+) {
   const hostByMac = new Map(hosts.map((h) => [normalizeMac(h.mac), h]));
 
   // The name the Firewalla app shows for each type ID ("appliance&car" is
@@ -755,6 +822,12 @@ function buildTopology(hosts, tree, groupNameById, deviceTypeById) {
     }
     const host = fromHost(mac);
     const wired = node.connectionType === "wired";
+    const ports =
+      node.type === "box"
+        ? portsByMac.box
+        : node.type === "device"
+          ? null
+          : portsByMac[mac];
     devices.set(mac, {
       mac,
       kind: node.type, // box, switch, ap or device
@@ -771,6 +844,11 @@ function buildTopology(hosts, tree, groupNameById, deviceTypeById) {
             rssi: wired ? null : (node.rssi ?? null),
           }
         : null,
+      // The Ethernet ports of a box, switch or AP, and the one it connects to
+      // its uplink by.
+      ...(ports?.length
+        ? { ports, ownPort: node.child_port ? String(node.child_port) : null }
+        : {}),
     });
     for (const child of node.children || []) visit(child, node);
   };
@@ -929,10 +1007,11 @@ async function pollFirewalla(fwGroup) {
   let hostService = new HostService(fwGroup);
   let hosts = await firewallaCall("hosts request", () => hostService.getAll());
 
-  const [tree, groupNameById, deviceTypeById] = await Promise.all([
+  const [tree, groupNameById, deviceTypeById, portsByMac] = await Promise.all([
     getNetworkTree(fwGroup),
     getGroupNameById(fwGroup),
     getDeviceTypeById(fwGroup),
+    getPortsByMac(fwGroup),
   ]);
   let devices = processHosts(hosts, {
     uplinkByMac: buildUplinkByMac(tree),
@@ -944,6 +1023,7 @@ async function pollFirewalla(fwGroup) {
     tree,
     groupNameById,
     deviceTypeById,
+    portsByMac,
   );
 
   if (DEBUG_LOCAL) {

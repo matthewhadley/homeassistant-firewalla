@@ -283,6 +283,40 @@
   .rssi.poor { color: var(--poor); }
   .rssi small { font-weight: 400; color: var(--muted); }
 
+  /* A box's, switch's or AP's ports: filled for a device Firewalla knows, outlined
+     for a link with none it knows, dashed when free, grey for the uplink. */
+  /* In the card's header after its name, or on a line of their own under it
+     when there is no room, without the space before them (fitColumns marks
+     that). Always one line: in a narrow card the squares narrow to fit. */
+  .ports {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: 3px;
+    margin-left: 8px;
+  }
+  .ports.wrapped { margin-left: 0; }
+  .port {
+    /* A width rather than a flex basis, which the strip's own width ignores,
+       so the squares keep it wherever there is room. */
+    flex: 0 1 auto;
+    width: 22px;
+    min-width: fit-content;
+    height: 18px;
+    padding: 0 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--muted);
+  }
+  .port.used { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .port.unknown { border-color: var(--accent); color: var(--accent); }
+  .port.free { border-style: dashed; }
+  .port.uplink { background: var(--chip); border-color: var(--line); color: var(--text); }
   .unplaced { margin-top: 24px; }
   .unplaced h2 {
     margin: 0;
@@ -521,6 +555,40 @@ function byPort(a, b) {
   return num(a) - num(b) || (a.uplink?.port || "").localeCompare(b.uplink?.port || "") || byName(a, b);
 }
 
+function speedName(mbps) {
+  if (!mbps) return null;
+  return mbps >= 1000 ? `${mbps / 1000} Gb/s` : `${mbps} Mb/s`;
+}
+
+// A row of a box's, switch's or AP's Ethernet ports, each saying on hover what
+// is on it.
+// Devices placed through a port fill it; a link with none Firewalla knows (an
+// unmanaged switch's or an offline device's, say) is outlined.
+function portStrip(d, kids) {
+  if (!d.ports?.length) return null;
+  const onPort = new Map();
+  for (const k of kids) {
+    if (k.uplink?.medium !== "wired" || !k.uplink.port) continue;
+    if (!onPort.has(k.uplink.port)) onPort.set(k.uplink.port, []);
+    onPort.get(k.uplink.port).push(k.name);
+  }
+  const parent = byMac.get(d.uplink?.mac);
+  const cells = d.ports.map((p) => {
+    const names = onPort.get(p.port) || [];
+    let state, what;
+    if (p.wan) [state, what] = ["uplink", "internet"];
+    else if (p.port === d.ownPort) [state, what] = ["uplink", `to ${parent?.name || "uplink"}`];
+    else if (names.length) [state, what] = ["used", names.join(", ")];
+    else if (p.up) [state, what] = ["unknown", "linked, no device Firewalla knows"];
+    else [state, what] = ["free", "free"];
+    return el("span", {
+      class: `port ${state}`,
+      title: [portName(p.port), p.up ? speedName(p.speed) : null, what].filter(Boolean).join(" · "),
+    }, p.wan ? "WAN" : p.port);
+  });
+  return el("div", { class: "ports" }, cells);
+}
+
 function card(d, { wide = false, hub = false } = {}) {
   const kids = childrenOf.get(d.mac) || [];
   const devices = kids.filter((k) => !isInfra(k) && matches(k));
@@ -533,7 +601,8 @@ function card(d, { wide = false, hub = false } = {}) {
       icon((window.KIND_ICONS || {})[d.kind]),
       el("span", { class: "kind" }, KIND_LABEL[d.kind] || d.kind),
       el("span", { class: "name" }, d.name),
-      el("span", { class: "meta" }, [d.ip, total ? `${total} devices` : null].filter(Boolean).join(" · "))),
+      el("span", { class: "meta" }, [d.ip, total ? `${total} devices` : null].filter(Boolean).join(" · ")),
+      portStrip(d, kids)),
     sections(devices));
   return { node, infra };
 }
@@ -573,6 +642,13 @@ function fitColumns() {
     const cols = Number(row.style.getPropertyValue("--cols"));
     const needed = cols * COLUMN_MIN + (cols - 1) * COLUMN_GAP;
     row.classList.toggle("stacked", row.parentElement.clientWidth < needed);
+  }
+  // Port squares that have wrapped under a card's name: measured with the
+  // space before them, which decides whether they fit beside it.
+  for (const strip of document.querySelectorAll(".card-head .ports")) {
+    strip.classList.remove("wrapped");
+    const first = strip.parentElement.firstElementChild.getBoundingClientRect();
+    strip.classList.toggle("wrapped", strip.getBoundingClientRect().top >= first.bottom);
   }
 }
 
