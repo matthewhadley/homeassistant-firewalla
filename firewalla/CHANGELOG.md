@@ -1,3 +1,13 @@
+## [6.3.0] - 2026-12-18
+
+### Added
+
+- add Wired and Wi-Fi filters to the network page
+
+### Changed
+
+- remove the network page's All and Any address filter buttons: with no filter pressed every device shows, and clicking a pressed filter turns it off
+
 ## [6.2.0] - 2026-12-18
 
 ### Added
