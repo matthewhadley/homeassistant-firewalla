@@ -1,3 +1,13 @@
+## [5.1.0] - 2026-12-18
+
+### Added
+
+- show each device's MAC, static or dynamic address and when it was last active on the network page, and add a filter for static or dynamic addresses
+
+### Changed
+
+- show Wi-Fi signal on the network page as its dBm value instead of bars, and move the update time to the bottom of the page
+
 ## [5.0.0] - 2026-12-18
 
 ### Added
