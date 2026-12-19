@@ -322,7 +322,8 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 
 // groups: the selected device groups, "" standing for no group. Empty shows
 // every device; otherwise a device shows if it is in any of them.
-const state = { query: "", groups: new Set(), dhcp: null };
+// weak: only Wi-Fi devices whose signal is below good.
+const state = { query: "", groups: new Set(), dhcp: null, weak: false };
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -339,6 +340,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 function matches(d) {
+  if (state.weak && !isWeak(d)) return false;
   if (state.dhcp && d.dhcp !== state.dhcp) return false;
   if (state.groups.size) {
     const inGroup = d.groups.length
@@ -354,9 +356,12 @@ function matches(d) {
 // Signal strength in dBm, green while the Firewalla app calls it good: it does
 // at -66 and not at -70. Amber from there, as the app shows down to at least
 // -81, and red below -85, where the app's line is unknown.
+const isGoodSignal = (rssi) => rssi > -70;
+const isWeak = (d) => d.uplink?.medium === "wifi" && d.uplink.rssi != null && !isGoodSignal(d.uplink.rssi);
+
 function signal(rssi) {
   if (rssi == null) return null;
-  const quality = rssi > -70 ? "good" : rssi >= -85 ? "fair" : "poor";
+  const quality = isGoodSignal(rssi) ? "good" : rssi >= -85 ? "fair" : "poor";
   return el("span", { class: `rssi ${quality}` }, rssi, el("small", {}, " dBm"));
 }
 
@@ -557,7 +562,7 @@ function render() {
 }
 
 // Filter buttons: device groups, any number of them, then address type, one
-// at a time. The two combine.
+// at a time, then weak signal on or off. They all combine.
 function renderFilters() {
   const groups = [...new Set(data.devices.flatMap((d) => d.groups))].sort();
   const button = (label, pressed, onClick) => {
@@ -583,7 +588,9 @@ function renderFilters() {
     el("span", { class: "divider" }),
     address("Any address", null),
     address("Static", "static"),
-    address("Dynamic", "dynamic"));
+    address("Dynamic", "dynamic"),
+    el("span", { class: "divider" }),
+    button(`Weak signal (${data.devices.filter(isWeak).length})`, state.weak, () => (state.weak = !state.weak)));
 }
 
 document.getElementById("search").addEventListener("input", (event) => {
