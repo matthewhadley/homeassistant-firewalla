@@ -11,6 +11,15 @@ device shows its IP and whether that is static or dynamic, its MAC, its switch
 port or Wi-Fi signal, and when it was last active. The page refreshes every
 poll interval.
 
+The box, each switch and each AP also show their Ethernet ports, with the
+port, link speed and what is on it on hover:
+
+- filled: a device Firewalla knows
+- outlined: a live link with no device Firewalla knows, such as an unmanaged
+  switch or a device in standby
+- dashed: free
+- grey: the uplink, or the box's internet port (WAN)
+
 Search by name, IP, MAC or vendor, and filter by:
 
 - Firewalla device group, any number at once
