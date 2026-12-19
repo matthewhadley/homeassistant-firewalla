@@ -351,10 +351,12 @@ function matches(d) {
   return hay.includes(state.query);
 }
 
-// Signal strength in dBm: green at -65 or stronger, amber to -75, red below.
+// Signal strength in dBm, green while the Firewalla app calls it good: it does
+// at -66 and not at -70. Amber from there, as the app shows down to at least
+// -81, and red below -85, where the app's line is unknown.
 function signal(rssi) {
   if (rssi == null) return null;
-  const quality = rssi >= -65 ? "good" : rssi >= -75 ? "fair" : "poor";
+  const quality = rssi > -70 ? "good" : rssi >= -85 ? "fair" : "poor";
   return el("span", { class: `rssi ${quality}` }, rssi, el("small", {}, " dBm"));
 }
 
