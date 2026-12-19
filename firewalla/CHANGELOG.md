@@ -1,3 +1,9 @@
+## [6.4.1] - 2026-12-18
+
+### Fixed
+
+- stop the deprecation warning for `bashio::addon.ingress_port` at start
+
 ## [6.4.0] - 2026-12-18
 
 ### Added
