@@ -1,3 +1,11 @@
+## [6.0.0] - 2026-12-18
+
+### Changed
+
+- always show the network page's list of devices not connected to a Firewalla AP or switch, rather than behind a toggle
+- show a wired device's port on the right of its row, where a Wi-Fi device shows its signal, and wrap long device names instead of cutting them off
+- let the network page's group filter take several groups at once, showing devices in any of them
+
 ## [5.2.0] - 2026-12-18
 
 ### Changed
