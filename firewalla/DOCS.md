@@ -31,7 +31,7 @@ Search by name, IP, MAC or vendor, and filter by:
 With no filter pressed every device shows, and the filters combine. Each
 filter shows how many devices it would show alongside the others and the
 search; All shows how many are showing, and clears every filter and the
-search. Each browser or phone remembers its own filter selections.
+search. Each browser or phone remembers its own filter selections and search.
 
 The layout comes from Firewalla's own APs and switches. Without them, every
 device is listed under "Not connected to a Firewalla AP or switch".

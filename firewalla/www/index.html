@@ -372,10 +372,10 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 // weak: only Wi-Fi devices whose signal is below good.
 const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false };
 
-// The filters are kept in this browser's storage, so they survive a reload or
-// a visit from the sidebar. The search is not: an old one left in the box
-// would look like missing devices. Under ingress the page shares Home
-// Assistant's origin, hence the prefixed key.
+// The filters and the search are kept in this browser's storage, so they
+// survive a reload or a visit from the sidebar; All shows when any is on and
+// clears them. Under ingress the page shares Home Assistant's origin, hence
+// the prefixed key.
 const FILTERS_KEY = "firewalla-network-filters";
 
 function loadFilters() {
@@ -385,6 +385,10 @@ function loadFilters() {
     if (["static", "dynamic"].includes(saved.dhcp)) state.dhcp = saved.dhcp;
     if (["wired", "wifi", "none"].includes(saved.medium)) state.medium = saved.medium;
     state.weak = saved.weak === true;
+    if (typeof saved.search === "string") {
+      document.getElementById("search").value = saved.search;
+      state.query = saved.search.trim().toLowerCase();
+    }
   } catch {
     // Unreadable or unavailable storage: start with no filters.
   }
@@ -397,6 +401,7 @@ function saveFilters() {
       dhcp: state.dhcp,
       medium: state.medium,
       weak: state.weak,
+      search: document.getElementById("search").value,
     }));
   } catch {
     // Storage unavailable: the filters last until the page closes.
@@ -748,12 +753,23 @@ function renderFilters() {
 
 document.getElementById("search").addEventListener("input", (event) => {
   state.query = event.target.value.trim().toLowerCase();
+  saveFilters();
   renderFilters();
   render();
 });
-// Fetch the network from the add-on, then again each poll interval. A failed
-// fetch keeps what is shown and says so.
+// Fetch the network from the add-on, then again each poll interval, and as
+// soon as the page is shown again after being hidden, since a browser slows or
+// pauses a hidden page's timers. A failed fetch keeps what is shown and says
+// so.
+let loadTimer = null;
+let loading = false;
+let lastLoad = 0;
+
 async function load() {
+  if (loading) return;
+  clearTimeout(loadTimer);
+  loading = true;
+  lastLoad = Date.now();
   const footer = document.getElementById("updated");
   try {
     const response = await fetch("topology.json", { cache: "no-store" });
@@ -771,9 +787,15 @@ async function load() {
     footer.textContent = data.generated
       ? `Could not refresh (${error.message}); showing ${new Date(data.generated).toLocaleString()}`
       : `Could not load the network (${error.message})`;
+  } finally {
+    loading = false;
   }
-  setTimeout(load, Math.max(15, data.interval || 60) * 1000);
+  loadTimer = setTimeout(load, Math.max(15, data.interval || 60) * 1000);
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastLoad > 10000) load();
+});
 
 loadFilters();
 renderFilters();
