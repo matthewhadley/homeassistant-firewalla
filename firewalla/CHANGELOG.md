@@ -1,3 +1,9 @@
+## [6.9.0] - 2026-12-19
+
+### Added
+
+- tag devices Firewalla first found in the last 10 minutes as new on the network page, with a New filter that shows while there are any
+
 ## [6.8.0] - 2026-12-19
 
 ### Added
