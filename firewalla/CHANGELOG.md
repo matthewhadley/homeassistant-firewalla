@@ -1,3 +1,13 @@
+## [6.8.0] - 2026-12-19
+
+### Added
+
+- remember the network page's search in each browser or phone, alongside the filters
+
+### Changed
+
+- refresh the network page as soon as it is shown again, rather than at its next scheduled fetch
+
 ## [6.7.0] - 2026-12-19
 
 ### Added
