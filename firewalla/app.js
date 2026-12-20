@@ -793,6 +793,9 @@ function buildTopology(
       lastActive: h.lastActive
         ? new Date(h.lastActive * 1000).toISOString()
         : null,
+      firstFound: h.firstFound
+        ? new Date(h.firstFound * 1000).toISOString()
+        : null,
     };
   };
 

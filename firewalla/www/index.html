@@ -260,6 +260,11 @@
     color: var(--muted);
     font-size: 11px;
   }
+  .chip.new {
+    background: color-mix(in srgb, var(--good) 18%, transparent);
+    color: var(--good);
+    font-weight: 600;
+  }
   .side {
     flex: none;
     align-self: flex-end;
@@ -370,7 +375,8 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 // dhcp: "static" or "dynamic"; medium: "wired", "wifi" or "none" for not
 // connected through Firewalla's gear; null for any.
 // weak: only Wi-Fi devices whose signal is below good.
-const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false };
+// fresh: only devices first found within NEW_MINUTES.
+const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false };
 
 // The filters and the search are kept in this browser's storage, so they
 // survive a reload or a visit from the sidebar; All shows when any is on and
@@ -385,6 +391,7 @@ function loadFilters() {
     if (["static", "dynamic"].includes(saved.dhcp)) state.dhcp = saved.dhcp;
     if (["wired", "wifi", "none"].includes(saved.medium)) state.medium = saved.medium;
     state.weak = saved.weak === true;
+    state.fresh = saved.fresh === true;
     if (typeof saved.search === "string") {
       document.getElementById("search").value = saved.search;
       state.query = saved.search.trim().toLowerCase();
@@ -401,6 +408,7 @@ function saveFilters() {
       dhcp: state.dhcp,
       medium: state.medium,
       weak: state.weak,
+      fresh: state.fresh,
       search: document.getElementById("search").value,
     }));
   } catch {
@@ -430,6 +438,7 @@ const mediumOf = (d) => d.uplink?.medium || (d.kind === "device" ? "none" : null
 // for counting what pressing one of its buttons would show.
 function matches(d, skip) {
   if (skip !== "weak" && state.weak && !isWeak(d)) return false;
+  if (skip !== "fresh" && state.fresh && !isNew(d)) return false;
   if (skip !== "dhcp" && state.dhcp && d.dhcp !== state.dhcp) return false;
   if (skip !== "medium" && state.medium && mediumOf(d) !== state.medium) return false;
   if (skip !== "groups" && state.groups.size) {
@@ -467,6 +476,13 @@ function since(iso) {
   return `${Math.round(minutes / 1440)} d`;
 }
 const isStale = (iso) => iso && Date.parse(data.generated) - Date.parse(iso) > 10 * 60000;
+
+// A device Firewalla first found within the last NEW_MINUTES minutes: one that
+// has just joined the network.
+const NEW_MINUTES = 10;
+const isNew = (d) =>
+  d.kind === "device" && !!d.firstFound &&
+  Date.parse(data.generated) - Date.parse(d.firstFound) <= NEW_MINUTES * 60000;
 
 // A Material Design icon by name, as inline SVG.
 function icon(name, title) {
@@ -511,7 +527,9 @@ function row(d, { showBand, offline } = {}) {
   return el("li", { class: `row${state.query && matches(d) ? " match" : ""}` },
     typeIcon(d),
     el("div", { class: "main" },
-      el("div", { class: "title" }, el("span", {}, d.name), d.groups.map((g) => el("span", { class: "chip" }, g))),
+      el("div", { class: "title" }, el("span", {}, d.name),
+        isNew(d) ? el("span", { class: "chip new", title: since(d.firstFound) === "now" ? "First seen just now" : `First seen ${since(d.firstFound)} ago` }, "new") : null,
+        d.groups.map((g) => el("span", { class: "chip" }, g))),
       el("div", { class: "sub" }, join(d.ip, d.dhcp)),
       el("div", { class: "sub mono" }, d.mac)),
     connection || active ? el("span", { class: "side" }, connection, active) : null);
@@ -691,9 +709,9 @@ function render() {
 
 // Filter buttons: All, counting the devices shown and clearing every filter
 // and the search; address type and connection, one of each or neither, a
-// second click turning it off, and weak signal on or off, beside the search;
-// device groups, any number of them, on their own row. With none pressed every
-// device shows, and they combine. Each counts the devices it shows together
+// second click turning it off; weak signal and new (while any device is), on
+// or off; all beside the search, and device groups, any number of them, on
+// their own row. With none pressed every device shows, and they combine. Each counts the devices it shows together
 // with the other filters and the search; a group's count leaves the other
 // groups out, since any of them can match.
 function renderFilters() {
@@ -733,12 +751,19 @@ function renderFilters() {
   document.getElementById("groups").replaceChildren(
     ...groups.map((g) => group(g, g)),
     group("No group", ""));
-  const anyFilter = state.query || state.groups.size || state.dhcp || state.medium || state.weak;
+  // New shows only while some device is new; once none is, it turns off too,
+  // rather than leaving a filter on that shows nothing.
+  const anyNew = devices.some(isNew);
+  if (data.generated && !anyNew && state.fresh) {
+    state.fresh = false;
+    saveFilters();
+  }
+  const anyFilter = state.query || state.groups.size || state.dhcp || state.medium || state.weak || state.fresh;
   const all = button("All", !anyFilter, () => {
-    Object.assign(state, { query: "", groups: new Set(), dhcp: null, medium: null, weak: false });
+    Object.assign(state, { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false });
     document.getElementById("search").value = "";
   }, count(null, () => true));
-  document.getElementById("filters").replaceChildren(
+  const buttons = [
     all,
     el("span", { class: "divider" }),
     oneOf("Static", "dhcp", "static"),
@@ -748,7 +773,10 @@ function renderFilters() {
     oneOf("Wi-Fi", "medium", "wifi"),
     oneOf("Not connected", "medium", "none"),
     el("span", { class: "divider" }),
-    button("Weak signal", state.weak, () => (state.weak = !state.weak), count("weak", isWeak)));
+    button("Weak signal", state.weak, () => (state.weak = !state.weak), count("weak", isWeak)),
+    anyNew ? button("New", state.fresh, () => (state.fresh = !state.fresh), count("fresh", isNew)) : null,
+  ];
+  document.getElementById("filters").replaceChildren(...buttons.filter(Boolean));
 }
 
 document.getElementById("search").addEventListener("input", (event) => {

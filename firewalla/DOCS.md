@@ -27,6 +27,8 @@ Search by name, IP, MAC or vendor, and filter by:
 - wired, Wi-Fi or not connected through a Firewalla AP or switch
 - weak signal: Wi-Fi devices at -70 dBm or weaker, which the Firewalla app
   doesn't call good
+- new: devices Firewalla first found in the last 10 minutes, which are also
+  tagged "new"; the filter shows only while there are any
 
 With no filter pressed every device shows, and the filters combine. Each
 filter shows how many devices it would show alongside the others and the
