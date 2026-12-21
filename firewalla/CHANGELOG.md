@@ -1,3 +1,9 @@
+## [6.9.1] - 2026-12-21
+
+### Changed
+
+- describe an outlined port as "linked, currently inactive" on hover on the network page
+
 ## [6.9.0] - 2026-12-19
 
 ### Added
