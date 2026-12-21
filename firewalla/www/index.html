@@ -602,7 +602,7 @@ function portStrip(d, kids) {
     if (p.wan) [state, what] = ["uplink", "internet"];
     else if (p.port === d.ownPort) [state, what] = ["uplink", `to ${parent?.name || "uplink"}`];
     else if (names.length) [state, what] = ["used", names.join(", ")];
-    else if (p.up) [state, what] = ["unknown", "linked, no device Firewalla knows"];
+    else if (p.up) [state, what] = ["unknown", "linked, currently inactive"];
     else [state, what] = ["free", "free"];
     return el("span", {
       class: `port ${state}`,
