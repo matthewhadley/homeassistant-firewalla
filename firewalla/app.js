@@ -717,15 +717,93 @@ async function getPortsByMac(fwGroup) {
   return portsByMac;
 }
 
-// The device groups made in the Firewalla app, fetched each poll so a renamed
-// or new group shows up.
-async function getGroupNameById(fwGroup) {
+// The device groups made in the Firewalla app, by ID, fetched each poll so a
+// renamed or new group shows up.
+async function getGroups(fwGroup) {
   const result = await optionalBoxRequest(
     fwGroup,
     "groups request",
     new FWGetMessage("tags"),
   );
-  return namesById(result?.tags);
+  return result?.tags || {};
+}
+
+// The rules in force on the box, for the network page, or null if it didn't
+// return them. Paused rules are not among them.
+async function getPolicies(fwGroup) {
+  const result = await optionalBoxRequest(
+    fwGroup,
+    "rules request",
+    new FWGetMessage("policies"),
+  );
+  return Array.isArray(result?.policies) ? result.policies : null;
+}
+
+const isoTime = (seconds) =>
+  Number(seconds) ? new Date(Number(seconds) * 1000).toISOString() : null;
+
+// Isolation blocks local traffic: external to and from devices outside the
+// group (or other than the device), internal between the group's own devices.
+function getIsolation(policy) {
+  const { external = false, internal = false } = policy?.isolation || {};
+  return external || internal ? { external, internal } : null;
+}
+
+// Firewalla's rules as the network page shows them. A rule applies to the
+// devices in scope, the groups in its tags ("tag:14"), or, with neither, to
+// every device. Any other scope, a network ("intf:<id>"), a user or a VPN
+// client, is passed on as it is.
+function buildRules(policies, groupNameById) {
+  return policies.map((policy) => {
+    const tags = policy.tag || [];
+    const groupIds = tags
+      .filter((tag) => tag.startsWith("tag:"))
+      .map((tag) => tag.slice(4));
+    const flow = policy.lastHitFlow;
+    // A "mac" rule is the older form of an "internet" one. Its target is a
+    // placeholder, or the MAC of the device it applies to.
+    const internet = policy.type === "mac" || policy.type === "internet";
+    const ownMac =
+      internet && /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(policy.target)
+        ? [policy.target]
+        : [];
+    return {
+      id: String(policy.pid),
+      action: policy.action || "block",
+      type: internet ? "internet" : policy.type,
+      target:
+        policy.type === "tag"
+          ? tagNames([policy.target], groupNameById)[0]
+          : policy.type === "device"
+            ? normalizeMac(policy.target)
+            : internet
+              ? null
+              : policy.target,
+      app: policy.app_name || null,
+      category: policy.category || null,
+      protocol: policy.protocol || null,
+      direction: policy.direction || "bidirection",
+      // On an internet block, DNS lookups are blocked too; on a domain or
+      // target list, only DNS lookups are.
+      dns: policy.dnsmasq_only === true,
+      resolver: policy.resolver || null,
+      devices: [...(policy.scope || []), ...ownMac].map(normalizeMac),
+      groups: tagNames(groupIds, groupNameById),
+      otherScopes: [
+        ...tags.filter((tag) => !tag.startsWith("tag:")),
+        ...(policy.guids || []),
+      ],
+      created: isoTime(policy.timestamp),
+      hits: Number(policy.hitCount) || 0,
+      lastHit: isoTime(policy.lastHitTs),
+      lastHitDevice: normalizeMac(flow?.device),
+      lastHitTo: flow
+        ? [flow.host || flow.domain || flow.ip, flow.port]
+            .filter(Boolean)
+            .join(" port ")
+        : null,
+    };
+  });
 }
 
 // Firewalla's device types are a fixed list that only the init message names,
@@ -755,6 +833,7 @@ function buildTopology(
   groupNameById,
   deviceTypeById,
   portsByMac = {},
+  { groups = {}, policies = null } = {},
 ) {
   const hostByMac = new Map(hosts.map((h) => [normalizeMac(h.mac), h]));
 
@@ -790,6 +869,7 @@ function buildTopology(
       type,
       typeName: typeLabel(type),
       groups: tagNames(h.policy?.tags ?? h.tags, groupNameById),
+      isolation: getIsolation(h.policy),
       lastActive: h.lastActive
         ? new Date(h.lastActive * 1000).toISOString()
         : null,
@@ -878,6 +958,12 @@ function buildTopology(
     generated: new Date().toISOString(),
     interval: FIREWALLA_INTERVAL / 1000,
     devices: [...devices.values()],
+    rules: policies && buildRules(policies, groupNameById),
+    groupIsolation: Object.fromEntries(
+      Object.entries(groups)
+        .map(([id, group]) => [group?.name || id, getIsolation(group?.policy)])
+        .filter(([, isolation]) => isolation),
+    ),
   };
 }
 
@@ -1010,12 +1096,15 @@ async function pollFirewalla(fwGroup) {
   let hostService = new HostService(fwGroup);
   let hosts = await firewallaCall("hosts request", () => hostService.getAll());
 
-  const [tree, groupNameById, deviceTypeById, portsByMac] = await Promise.all([
-    getNetworkTree(fwGroup),
-    getGroupNameById(fwGroup),
-    getDeviceTypeById(fwGroup),
-    getPortsByMac(fwGroup),
-  ]);
+  const [tree, groups, deviceTypeById, portsByMac, policies] =
+    await Promise.all([
+      getNetworkTree(fwGroup),
+      getGroups(fwGroup),
+      getDeviceTypeById(fwGroup),
+      getPortsByMac(fwGroup),
+      getPolicies(fwGroup),
+    ]);
+  const groupNameById = namesById(groups);
   let devices = processHosts(hosts, {
     uplinkByMac: buildUplinkByMac(tree),
     groupNameById,
@@ -1027,6 +1116,7 @@ async function pollFirewalla(fwGroup) {
     groupNameById,
     deviceTypeById,
     portsByMac,
+    { groups, policies },
   );
 
   if (DEBUG_LOCAL) {

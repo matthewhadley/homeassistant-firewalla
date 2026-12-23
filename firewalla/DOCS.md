@@ -27,6 +27,8 @@ Search by name, IP, MAC or vendor, and filter by:
 - wired, Wi-Fi or not connected through a Firewalla AP or switch
 - weak signal: Wi-Fi devices at -70 dBm or weaker, which the Firewalla app
   doesn't call good
+- own rules: devices with a Firewalla rule set on the device itself, not only
+  on its group
 - new: devices Firewalla first found in the last 10 minutes, which are also
   tagged "new"; the filter shows only while there are any
 
@@ -34,6 +36,19 @@ With no filter pressed every device shows, and the filters combine. Each
 filter shows how many devices it would show alongside the others and the
 search; All shows how many are showing, and clears every filter and the
 search. Each browser or phone remembers its own filter selections and search.
+
+The shield on a device counts the Firewalla rules set on it and on its groups,
+and is blue when any is its own. Click a device for the rules themselves, each
+with how often and when it last matched:
+
+- whether the device or its group is isolated from other local devices
+- rules on the device, then on its groups
+- rules on other devices and groups that name it or its group, such as one
+  allowing another device to reach it
+- rules on every device
+
+Only rules in force are listed, not paused ones, and the page doesn't work out
+which one wins where they conflict. It shows rules but can't change them.
 
 The layout comes from Firewalla's own APs and switches. Without them, every
 device is listed under "Not connected to a Firewalla AP or switch".

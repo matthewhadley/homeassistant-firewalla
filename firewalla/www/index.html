@@ -244,6 +244,32 @@
     align-items: center;
   }
   .row .title span:first-child { overflow-wrap: anywhere; }
+  /* A device's whole block opens its rules. */
+  .row { cursor: pointer; }
+  .row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .row.match:hover { background: color-mix(in srgb, var(--accent) 12%, var(--match)); }
+  .row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  button.open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button.open:hover { text-decoration: underline; }
+  .row.selected { box-shadow: -3px 0 0 var(--accent); }
+  /* How many rules a device has, its own and its groups': tinted when any is
+     its own. */
+  .chip.rules { display: inline-flex; align-items: center; gap: 3px; }
+  .chip.rules svg.icon { width: 11px; height: 11px; }
+  .chip.rules.own {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .chip.rules.own svg.icon { fill: var(--accent); }
   .row .title .chip { white-space: nowrap; }
   .row .sub {
     color: var(--muted);
@@ -334,6 +360,86 @@
   .unplaced .rows { display: block; columns: 260px; column-gap: 40px; }
   .unplaced .row { break-inside: avoid; }
   .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+
+  /* The rules of the device picked, over the right of the page, or over all of
+     it on a phone. */
+  #panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 420px;
+    max-width: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 18px 32px;
+    background: var(--card);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 24px rgb(0 0 0 / .18);
+  }
+  #panel[hidden] { display: none; }
+  #panel-close {
+    position: sticky;
+    top: 0;
+    float: right;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--text);
+    font: 18px/1 system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .panel-head { display: flex; gap: 10px; align-items: flex-start; }
+  .panel-head svg.icon { width: 24px; height: 24px; fill: var(--accent); }
+  .panel-head h2 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+  .panel-head .sub { color: var(--muted); font-size: 12px; }
+  .panel-head .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .isolation {
+    margin-top: 14px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--fair);
+    border-radius: 4px;
+    background: var(--nested);
+    font-size: 13px;
+  }
+  .isolation p { margin: 0; }
+  .isolation p + p { margin-top: 6px; }
+  .rule-section { margin-top: 18px; }
+  .rule-section > .section-head, .rule-section > summary { font-size: 13px; }
+  .rule-section > summary {
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .rule {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 7px 2px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  .rule .main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .rule .main button.open { color: var(--accent); }
+  .rule .sub { color: var(--muted); font-size: 12px; }
+  .action {
+    flex: none;
+    width: 46px;
+    border-radius: 4px;
+    background: var(--chip);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+  .action.allow { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
+  .action.block { background: color-mix(in srgb, var(--poor) 18%, transparent); color: var(--poor); }
+  .note { margin-top: 18px; color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -345,6 +451,10 @@
 </header>
 <main id="view"></main>
 <footer id="updated"></footer>
+<aside id="panel" aria-label="Device rules" hidden>
+  <button type="button" id="panel-close" aria-label="Close">×</button>
+  <div id="panel-body"></div>
+</aside>
 
 <script src="icons.js"></script>
 <script>
@@ -376,7 +486,8 @@ const KIND_LABEL = { box: "Firewalla", switch: "Switch", ap: "AP" };
 // connected through Firewalla's gear; null for any.
 // weak: only Wi-Fi devices whose signal is below good.
 // fresh: only devices first found within NEW_MINUTES.
-const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false };
+// ownRules: only devices with a rule of their own, not just their group's.
+const state = { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false, ownRules: false };
 
 // The filters and the search are kept in this browser's storage, so they
 // survive a reload or a visit from the sidebar; All shows when any is on and
@@ -392,6 +503,7 @@ function loadFilters() {
     if (["wired", "wifi", "none"].includes(saved.medium)) state.medium = saved.medium;
     state.weak = saved.weak === true;
     state.fresh = saved.fresh === true;
+    state.ownRules = saved.ownRules === true;
     if (typeof saved.search === "string") {
       document.getElementById("search").value = saved.search;
       state.query = saved.search.trim().toLowerCase();
@@ -409,6 +521,7 @@ function saveFilters() {
       medium: state.medium,
       weak: state.weak,
       fresh: state.fresh,
+      ownRules: state.ownRules,
       search: document.getElementById("search").value,
     }));
   } catch {
@@ -423,7 +536,7 @@ function el(tag, attrs = {}, ...children) {
     if (key === "class") node.className = value;
     else node.setAttribute(key, value);
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child == null || child === false) continue;
     node.append(child instanceof Node ? child : String(child));
   }
@@ -439,6 +552,7 @@ const mediumOf = (d) => d.uplink?.medium || (d.kind === "device" ? "none" : null
 function matches(d, skip) {
   if (skip !== "weak" && state.weak && !isWeak(d)) return false;
   if (skip !== "fresh" && state.fresh && !isNew(d)) return false;
+  if (skip !== "ownRules" && state.ownRules && !hasOwnRules(d)) return false;
   if (skip !== "dhcp" && state.dhcp && d.dhcp !== state.dhcp) return false;
   if (skip !== "medium" && state.medium && mediumOf(d) !== state.medium) return false;
   if (skip !== "groups" && state.groups.size) {
@@ -524,15 +638,214 @@ function row(d, { showBand, offline } = {}) {
     : null;
   const port = u?.medium === "wired" ? el("span", { class: "iface" }, portName(u.port) || "wired") : null;
   const connection = wifi || port;
-  return el("li", { class: `row${state.query && matches(d) ? " match" : ""}` },
+  const node = el("li", {
+    class: `row${state.query && matches(d) ? " match" : ""}${selectedMac() === d.mac ? " selected" : ""}`,
+    role: "button",
+    tabindex: "0",
+    "data-mac": d.mac,
+  },
     typeIcon(d),
     el("div", { class: "main" },
       el("div", { class: "title" }, el("span", {}, d.name),
         isNew(d) ? el("span", { class: "chip new", title: since(d.firstFound) === "now" ? "First seen just now" : `First seen ${since(d.firstFound)} ago` }, "new") : null,
-        d.groups.map((g) => el("span", { class: "chip" }, g))),
+        d.groups.map((g) => el("span", { class: "chip" }, g)),
+        rulesChip(d)),
       el("div", { class: "sub" }, join(d.ip, d.dhcp)),
       el("div", { class: "sub mono" }, d.mac)),
     connection || active ? el("span", { class: "side" }, connection, active) : null);
+  // Dragging over a block selects its text, an address to copy, say, and
+  // doesn't open it.
+  node.addEventListener("click", () => {
+    if (getSelection().isCollapsed) location.hash = d.mac;
+  });
+  node.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    location.hash = d.mac;
+  });
+  return node;
+}
+
+// The rules that bear on a device: its own, those of its groups, other
+// devices' that name it or its groups as their target, and those on every
+// device. Those on a network, user or VPN client are apart, since whether they
+// cover the device isn't known.
+function rulesFor(d) {
+  const own = [], group = [], others = [], every = [], unsure = [];
+  const mine = (names) => names.some((g) => d.groups.includes(g));
+  for (const r of data.rules || []) {
+    if (r.devices.includes(d.mac)) own.push(r);
+    else if (mine(r.groups)) group.push(r);
+    else if (r.type === "device" ? r.target === d.mac : r.type === "tag" && mine([r.target])) others.push(r);
+    else if (r.otherScopes.length) unsure.push(r);
+    else if (!r.devices.length && !r.groups.length) every.push(r);
+  }
+  return { own, group, others, every, unsure };
+}
+const hasOwnRules = (d) => d.kind === "device" && rulesFor(d).own.length > 0;
+
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+// The device picked is in the page's address, as #<MAC>, so the browser's back
+// button closes its panel.
+const selectedMac = () => location.hash.slice(1).toUpperCase() || null;
+
+// A device's name in the panel, opening its own rules.
+function openButton(d) {
+  const b = el("button", { type: "button", class: "open", title: "Show rules" }, d.name);
+  b.addEventListener("click", () => (location.hash = d.mac));
+  return b;
+}
+
+function rulesChip(d) {
+  const { own, group } = rulesFor(d);
+  if (!own.length && !group.length) return null;
+  const title = [
+    own.length ? `${plural(own.length, "rule")} of its own` : null,
+    group.length ? `${plural(group.length, "rule")} from its group` : null,
+  ].filter(Boolean).join(", ");
+  return el("span", { class: `chip rules${own.length ? " own" : ""}`, title },
+    icon("mdiShieldHome"), own.length + group.length);
+}
+
+// A device by MAC, for a rule that names it.
+function deviceName(mac) {
+  const d = byMac.get(mac);
+  if (!d) return mac;
+  return d.kind === "device" ? openButton(d) : d.name;
+}
+
+// What a rule is about.
+function ruleTarget(r) {
+  switch (r.type) {
+    case "internet":
+      return { inbound: "Traffic from the internet", outbound: "Traffic to the internet" }[r.direction] ||
+        "Traffic to and from the internet";
+    case "intranet":
+      return "Local networks";
+    case "device":
+      return deviceName(r.target);
+    case "tag":
+      return ["Group ", r.target];
+    case "dns":
+    case "domain":
+      return r.action === "address" ? `${r.target} → ${r.resolver || "?"}` : r.target;
+    case "remotePort":
+      return `Remote port ${r.target}`;
+    case "category":
+      return r.app || (r.category === "intel" ? "Firewalla's threat list" : `Target list ${r.target}`);
+    default:
+      return r.app || `${r.type} ${r.target}`;
+  }
+}
+
+const ACTION = { allow: "Allow", block: "Block", address: "DNS", resolve: "DNS", qos: "Limit", route: "Route" };
+
+// One rule: what it does, then its details and how often it has matched.
+// Others' rules name who they are on, and the target only if it is a group,
+// since the device is otherwise the one shown.
+function ruleRow(r, { others = false, shared = false } = {}) {
+  const list = (items) => items.flatMap((item, i) => (i ? [", ", item] : [item]));
+  const from = list([...r.devices.map(deviceName), ...r.groups.map((g) => `Group ${g}`)]);
+  const what = others
+    ? [from.length ? from : "Every device", r.type === "tag" ? ` to group ${r.target}` : " to this device"]
+    : ruleTarget(r);
+  const details = [
+    r.protocol ? r.protocol.toUpperCase() : null,
+    r.type !== "internet" && r.direction === "inbound" ? "incoming only" : null,
+    r.type !== "internet" && r.direction === "outbound" ? "outgoing only" : null,
+    r.dns && r.action === "block" ? (r.type === "internet" ? "DNS lookups too" : "by DNS only") : null,
+    r.otherScopes.length ? `on ${r.otherScopes.join(", ")}` : null,
+  ].filter(Boolean);
+  const last = r.lastHit ? since(r.lastHit) : null;
+  // A DNS rule carries no hit count.
+  const hits = r.hits
+    ? `${plural(r.hits, "hit")}${shared ? " in all" : ""}${last ? `, last ${last === "now" ? "just now" : `${last} ago`}` : ""}`
+    : r.action === "address" || r.action === "resolve" ? null : "no hits";
+  const lastHit = r.lastHitTo
+    ? `Last hit: ${byMac.get(r.lastHitDevice)?.name || r.lastHitDevice || "unknown"} and ${r.lastHitTo}`
+    : null;
+  return el("li", { class: "rule" },
+    el("span", { class: `action ${r.action}` }, ACTION[r.action] || r.action),
+    el("div", { class: "main" },
+      el("div", {}, what),
+      el("div", { class: "sub", title: lastHit }, [...details, hits].filter(Boolean).join(" · "))));
+}
+
+// Whether local traffic to and from the device is blocked, and that its allow
+// rules make exceptions when it has any.
+function isolationNote(d, rules) {
+  const lines = [];
+  if (d.isolation) lines.push(["This device is isolated from other local devices."]);
+  for (const g of d.groups) {
+    const iso = (data.groupIsolation || {})[g];
+    if (!iso) continue;
+    const from = [
+      iso.external ? "local devices outside the group" : null,
+      iso.internal ? "each other" : null,
+    ].filter(Boolean).join(" and from ");
+    lines.push([el("strong", {}, g), ` devices are isolated from ${from}.`]);
+  }
+  if (!lines.length) return null;
+  return el("div", { class: "isolation" },
+    lines.map((line) => el("p", {}, line)),
+    rules.some((r) => r.action === "allow") ? el("p", {}, "Allow rules below make exceptions.") : null);
+}
+
+// The panel for the device picked, redrawn on each refresh, keeping its
+// collapsed lists open if they were.
+function renderPanel() {
+  const panel = document.getElementById("panel");
+  const body = document.getElementById("panel-body");
+  const d = byMac.get(selectedMac());
+  panel.hidden = !d;
+  if (!d) return body.replaceChildren();
+
+  const { own, group, others, every, unsure } = rulesFor(d);
+  const rows = (rules, options) => {
+    // Blocks, then allows, then the rest, the most used first.
+    const rank = (r) => ["block", "allow"].indexOf(r.action) + 1 || 3;
+    return el("ul", { class: "rows" },
+      [...rules].sort((a, b) => rank(a) - rank(b) || b.hits - a.hits).map((r) => ruleRow(r, options)));
+  };
+  const section = (title, rules, options) =>
+    rules.length
+      ? el("section", { class: "rule-section" },
+          el("div", { class: "section-head" }, el("span", {}, title), el("span", {}, rules.length)),
+          rows(rules, options))
+      : null;
+  const open = new Set(body.dataset.mac === d.mac
+    ? [...body.querySelectorAll("details[open]")].map((node) => node.id)
+    : []);
+  const collapsed = (id, title, rules) =>
+    rules.length
+      ? el("details", { class: "rule-section", id, open: open.has(id) ? "" : null },
+          el("summary", {}, `${title} (${rules.length})`), rows(rules, { shared: true }))
+      : null;
+  body.dataset.mac = d.mac;
+  body.replaceChildren(...[
+    el("div", { class: "panel-head" },
+      typeIcon(d),
+      el("div", {},
+        el("h2", {}, d.name),
+        el("div", { class: "sub" }, [d.ip, d.mac].filter(Boolean).join(" · ")),
+        d.groups.length ? el("div", { class: "chips" }, d.groups.map((g) => el("span", { class: "chip" }, g))) : null)),
+    isolationNote(d, [...own, ...group, ...others]),
+    section("This device", own),
+    ...d.groups.map((g) => section(`Group ${g}`, group.filter((r) => r.groups.includes(g)), { shared: true })),
+    section("Rules on others that reach it", others, { others: true, shared: true }),
+    data.rules && !own.length && !group.length && !others.length
+      ? el("p", { class: "note" }, "No rules of its own or from a group.")
+      : null,
+    collapsed("rules-every", "Every device", every),
+    collapsed("rules-unsure", "On a network, user or VPN client, which may include this device", unsure),
+    el("p", { class: "note" }, !data.rules ? "The Firewalla box didn't return its rules." : "Paused rules aren't listed, and nothing here says which rule wins where they conflict."),
+  ].filter(Boolean));
+}
+
+function closePanel() {
+  history.replaceState(null, "", location.pathname + location.search);
+  render();
 }
 
 // A device's section: its Wi-Fi network, or "Wired". Networks with the most
@@ -687,6 +1000,8 @@ window.addEventListener("resize", () => {
 
 function render() {
   const view = document.getElementById("view");
+  // Redrawing drops the keyboard's place among the devices, put back below.
+  const focused = view.contains(document.activeElement) ? document.activeElement.dataset.mac : null;
   view.replaceChildren();
   const roots = data.devices.filter((d) => d.kind === "box" || (isInfra(d) && !d.uplink)).filter(visible);
   roots.forEach((root) => renderTop(root, view));
@@ -705,12 +1020,14 @@ function render() {
   if (!roots.length && !unplaced.length) view.append(el("div", { class: "empty" }, "No devices match."));
 
   fitColumns();
+  renderPanel();
+  if (focused) view.querySelector(`[data-mac="${focused}"]`)?.focus({ preventScroll: true });
 }
 
 // Filter buttons: All, counting the devices shown and clearing every filter
 // and the search; address type and connection, one of each or neither, a
-// second click turning it off; weak signal and new (while any device is), on
-// or off; all beside the search, and device groups, any number of them, on
+// second click turning it off; weak signal, own rules and new (while any device
+// is), on or off; all beside the search, and device groups, any number of them, on
 // their own row. With none pressed every device shows, and they combine. Each counts the devices it shows together
 // with the other filters and the search; a group's count leaves the other
 // groups out, since any of them can match.
@@ -758,9 +1075,9 @@ function renderFilters() {
     state.fresh = false;
     saveFilters();
   }
-  const anyFilter = state.query || state.groups.size || state.dhcp || state.medium || state.weak || state.fresh;
+  const anyFilter = state.query || state.groups.size || state.dhcp || state.medium || state.weak || state.fresh || state.ownRules;
   const all = button("All", !anyFilter, () => {
-    Object.assign(state, { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false });
+    Object.assign(state, { query: "", groups: new Set(), dhcp: null, medium: null, weak: false, fresh: false, ownRules: false });
     document.getElementById("search").value = "";
   }, count(null, () => true));
   const buttons = [
@@ -774,6 +1091,7 @@ function renderFilters() {
     oneOf("Not connected", "medium", "none"),
     el("span", { class: "divider" }),
     button("Weak signal", state.weak, () => (state.weak = !state.weak), count("weak", isWeak)),
+    button("Own rules", state.ownRules, () => (state.ownRules = !state.ownRules), count("ownRules", hasOwnRules)),
     anyNew ? button("New", state.fresh, () => (state.fresh = !state.fresh), count("fresh", isNew)) : null,
   ];
   document.getElementById("filters").replaceChildren(...buttons.filter(Boolean));
@@ -785,6 +1103,15 @@ document.getElementById("search").addEventListener("input", (event) => {
   renderFilters();
   render();
 });
+window.addEventListener("hashchange", () => {
+  render();
+  document.getElementById("panel").scrollTop = 0;
+});
+document.getElementById("panel-close").addEventListener("click", closePanel);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && selectedMac()) closePanel();
+});
+
 // Fetch the network from the add-on, then again each poll interval, and as
 // soon as the page is shown again after being hidden, since a browser slows or
 // pauses a hidden page's timers. A failed fetch keeps what is shown and says
