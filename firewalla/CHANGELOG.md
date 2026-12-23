@@ -1,3 +1,10 @@
+## [6.10.0] - 2026-12-23
+
+### Added
+
+- show the Firewalla rules on each device on the network page: click a device for its isolation, its own rules, its groups' rules, the rules on others that reach it and the rules on every device, with how often and when each last matched
+- count each device's own and group rules beside its groups on the network page, with an Own rules filter for devices with a rule set on the device itself
+
 ## [6.9.1] - 2026-12-21
 
 ### Changed
